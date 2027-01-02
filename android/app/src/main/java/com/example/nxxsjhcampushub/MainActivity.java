@@ -2452,6 +2452,10 @@ public class MainActivity extends Activity {
 
     private void injectJwappWarmup() {
         try {
+            // 与鸿蒙端 Per-host UA 对齐：隐藏 iframe 走 authserver 时必须带移动 UA，
+            // 否则 authserver 的 BROWSER_FINGERPRINT 与登录时不一致，SSO 不会成功，
+            // jwapp 会话建不起来（/serviceShow 的 grantData 就会是空的）。
+            webViews[1].getSettings().setUserAgentString(AUTH_MOBILE_UA);
             String script = "(function(){try{"
                     + "var id='__android_jwapp_warmup';var old=document.getElementById(id);"
                     + "if(old&&old.parentNode){old.parentNode.removeChild(old);}"
@@ -2459,12 +2463,17 @@ public class MainActivity extends Activity {
                     + "var f=document.createElement('iframe');f.id=id;f.style.display='none';"
                     + "f.src='https://authserver.njxzc.edu.cn/authserver/login?service='+encodeURIComponent(service)+'&_t='+Date.now();"
                     + "(document.body||document.documentElement).appendChild(f);"
-                    + "var g=document.createElement('iframe');g.style.display='none';"
-                    + "g.src='https://ehall.njxzc.edu.cn/jwapp/sys/studentWdksapApp/*default/index.do?campus_warmup='+Date.now();"
-                    + "(document.body||document.documentElement).appendChild(g);"
-                    + "setTimeout(function(){try{if(f.parentNode)f.parentNode.removeChild(f);if(g.parentNode)g.parentNode.removeChild(g);}catch(e){}},15000);"
+                    + "setTimeout(function(){try{if(f.parentNode)f.parentNode.removeChild(f);}catch(e){}},12000);"
                     + "return 'ok';}catch(e){return 'err';}})()";
             webViews[1].evaluateJavascript(script, null);
+            mainHandler.postDelayed(() -> {
+                try {
+                    if (webViews[1] != null) {
+                        webViews[1].getSettings().setUserAgentString(PORTAL_DESKTOP_UA);
+                    }
+                } catch (Exception ignored) {
+                }
+            }, 3500);
         } catch (Exception ignored) {
         }
     }
