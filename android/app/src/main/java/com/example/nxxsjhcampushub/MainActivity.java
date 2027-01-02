@@ -126,6 +126,8 @@ public class MainActivity extends Activity {
     private static final int REQ_NOTIFICATIONS = 3002;
 
     private LinearLayout portalRoot;
+    private WebView serviceWebView;
+    private boolean serviceVisible = false;
     private View portalFitButton;
     private boolean onAuthPage = false;
     private boolean sawAuthPage = false;
@@ -164,6 +166,9 @@ public class MainActivity extends Activity {
     private static final String MOBILE_UA =
             "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 "
                     + "(KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36";
+    private static final String AUTH_MOBILE_UA =
+            "Mozilla/5.0 (Linux; Android 10; HarmonyOS; ALN-AL00; HMSCore 6.13.0.321) "
+                    + "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/114.0.5735.196 Mobile Safari/537.36";
     private static final String PORTAL_DESKTOP_UA =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
                     + "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -172,6 +177,7 @@ public class MainActivity extends Activity {
     private static final String APAAS_PREFIX = "https://apaas.njxzc.edu.cn/app/";
     private static final int MATCH = ViewGroup.LayoutParams.MATCH_PARENT;
     private static final int WRAP = ViewGroup.LayoutParams.WRAP_CONTENT;
+    private static final int SERVICE_INDEX = 6;
     private static final long COOKIE_MAX_AGE_SECONDS = 7L * 24L * 60L * 60L;
     private static final long SNAPSHOT_MAX_AGE_MS = 7L * 24L * 60L * 60L * 1000L;
     private static final String[][] COOKIE_GROUPS = {
@@ -263,6 +269,7 @@ public class MainActivity extends Activity {
         for (int i = 0; i < TAB_LABELS.length; i++) {
             webViews[i] = createWebView(i);
         }
+        serviceWebView = createWebView(SERVICE_INDEX);
 
         portalErrorView = createPortalErrorView();
         portalErrorView.setVisibility(View.GONE);
@@ -391,6 +398,8 @@ public class MainActivity extends Activity {
         FrameLayout frame = new FrameLayout(this);
         root.addView(frame, new LinearLayout.LayoutParams(MATCH, 0, 1f));
         frame.addView(webViews[1], new FrameLayout.LayoutParams(MATCH, MATCH));
+        frame.addView(serviceWebView, new FrameLayout.LayoutParams(MATCH, MATCH));
+        serviceWebView.setVisibility(View.GONE);
         frame.addView(portalErrorView, new FrameLayout.LayoutParams(MATCH, MATCH));
         return root;
     }
@@ -429,26 +438,118 @@ public class MainActivity extends Activity {
                 + "for(var i=0;i<nodes.length;i++){nodes[i].scrollTop=0;}}catch(e){}})();");
     }
 
+    private boolean isPortalServiceUrl(String url, String mappedUrl) {
+        if (url == null || url.isEmpty()) {
+            return false;
+        }
+        if (mappedUrl != null && !mappedUrl.isEmpty()) {
+            return true;
+        }
+        Uri uri = Uri.parse(url);
+        String host = uri.getHost();
+        String path = uri.getPath() == null ? "" : uri.getPath();
+        if (host == null) {
+            return false;
+        }
+        if ("appas.appcasb.njxzc.edu.cn".equals(host) || "apaas.njxzc.edu.cn".equals(host)) {
+            return true;
+        }
+        if ("ehall.njxzc.edu.cn".equals(host)) {
+            return path.startsWith("/jwapp/") || path.startsWith("/xsfw/")
+                    || path.startsWith("/publicapp/");
+        }
+        return false;
+    }
+
+    private void loadInServiceView(String url) {
+        if (serviceWebView == null || url == null || url.isEmpty()) {
+            return;
+        }
+        String mapped = mapApaasToAppas(url);
+        String target = upgradeInsecureEhallUrl(mapped.isEmpty() ? url : mapped);
+        String host = Uri.parse(target).getHost();
+        String wanted = "authserver.njxzc.edu.cn".equals(host) ? AUTH_MOBILE_UA : PORTAL_DESKTOP_UA;
+        serviceWebView.getSettings().setUserAgentString(wanted);
+        serviceVisible = true;
+        if (portalErrorView != null) {
+            portalErrorView.setVisibility(View.GONE);
+        }
+        serviceWebView.setVisibility(View.VISIBLE);
+        webViews[1].setVisibility(View.GONE);
+        if (!appasReady && pendingServiceUrl.isEmpty() && isAppasTargetUrl(target)) {
+            pendingServiceUrl = target;
+            serviceWebView.loadUrl(APPAS_HOME_URL);
+            return;
+        }
+        serviceWebView.loadUrl(target);
+    }
+
+    private void hideServiceView() {
+        serviceVisible = false;
+        if (serviceWebView != null) {
+            serviceWebView.setVisibility(View.GONE);
+        }
+        if (webViews[1] != null) {
+            webViews[1].setVisibility(View.VISIBLE);
+        }
+    }
+
+    private boolean isPortalHomeUrl(String url) {
+        if (url == null || !url.contains("/xsnew/index.html")) {
+            return false;
+        }
+        String hash = "";
+        int hashIndex = url.indexOf('#');
+        if (hashIndex >= 0) {
+            hash = url.substring(hashIndex);
+        }
+        return hash.isEmpty() || hash.equals("#/") || hash.equals("#/work")
+                || hash.startsWith("#/work?");
+    }
+
     private void resetPortalTab() {
         pendingServiceUrl = "";
+        if (serviceVisible) {
+            hideServiceView();
+        }
         try {
-            String currentUrl = webViews[1].getUrl();
-            if (currentUrl != null && currentUrl.contains("/xsnew/index.html")) {
-                String hash = "";
-                int hashIndex = currentUrl.indexOf('#');
-                if (hashIndex >= 0) {
-                    hash = currentUrl.substring(hashIndex);
+            WebView portal = webViews[1];
+            String currentUrl = portal.getUrl();
+            if (currentUrl != null && !currentUrl.contains("authserver.njxzc.edu.cn")
+                    && !isPortalHomeUrl(currentUrl)) {
+                // 优先用网页历史退回到最近一次的“门户首页”条目（跳过会自动再跳服务的 ServiceShow）：
+                // 不重新请求服务器，不会触发 CAS 重新登录。
+                android.webkit.WebBackForwardList history = portal.copyBackForwardList();
+                int current = history.getCurrentIndex();
+                int target = -1;
+                for (int i = current; i >= 0; i--) {
+                    android.webkit.WebHistoryItem item = history.getItemAtIndex(i);
+                    String itemUrl = item == null ? null : item.getUrl();
+                    if (itemUrl != null && isPortalHomeUrl(itemUrl)) {
+                        target = i;
+                        break;
+                    }
                 }
-                boolean isHome = hash.isEmpty() || hash.equals("#/") || hash.equals("#/work")
-                        || hash.startsWith("#/work?");
-                if (isHome) {
-                    scrollPortalToTop();
-                } else {
+                if (target >= 0 && target != current) {
+                    portal.goBackOrForward(target - current);
+                    mainHandler.postDelayed(this::scrollPortalToTop, 600);
+                    return;
+                }
+                if (currentUrl.contains("/xsnew/index.html")) {
                     evalIn(1, "location.hash='#/';");
                     mainHandler.postDelayed(this::scrollPortalToTop, 400);
+                    return;
                 }
+                portal.loadUrl(PORTAL_URL);
+                return;
+            }
+            if (isPortalHomeUrl(currentUrl)) {
+                scrollPortalToTop();
+            } else if (currentUrl != null && currentUrl.contains("/xsnew/index.html")) {
+                evalIn(1, "location.hash='#/';");
+                mainHandler.postDelayed(this::scrollPortalToTop, 400);
             } else {
-                webViews[1].loadUrl(PORTAL_URL);
+                portal.loadUrl(PORTAL_URL);
             }
         } catch (Exception error) {
             try {
@@ -1060,9 +1161,10 @@ public class MainActivity extends Activity {
         settings.setLoadWithOverviewMode(true);
         settings.setUseWideViewPort(true);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
-        settings.setSupportMultipleWindows(index == 1);
-        settings.setJavaScriptCanOpenWindowsAutomatically(index == 1);
-        settings.setUserAgentString(index == 1 ? PORTAL_DESKTOP_UA : MOBILE_UA);
+        settings.setSupportMultipleWindows(index == 1 || index == SERVICE_INDEX);
+        settings.setJavaScriptCanOpenWindowsAutomatically(index == 1 || index == SERVICE_INDEX);
+        settings.setUserAgentString((index == 1 || index == SERVICE_INDEX)
+                ? PORTAL_DESKTOP_UA : MOBILE_UA);
 
         CookieManager cookies = CookieManager.getInstance();
         cookies.setAcceptCookie(true);
@@ -1082,28 +1184,39 @@ public class MainActivity extends Activity {
             @Override
             public boolean shouldOverrideUrlLoading(WebView webView,
                                                     WebResourceRequest request) {
-                if (index != 1 || request == null || !request.isForMainFrame()) {
+                if (request == null || !request.isForMainFrame()
+                        || (index != 1 && index != SERVICE_INDEX)) {
                     return false;
                 }
                 String requestUrl = request.getUrl().toString();
-                Log.i("NXXSJHB", "portal nav: " + requestUrl + " appasReady=" + appasReady
-                        + " pending=" + pendingServiceUrl);
+                Log.i("NXXSJHB", "portal nav: " + requestUrl + " index=" + index
+                        + " appasReady=" + appasReady + " pending=" + pendingServiceUrl);
                 String mappedUrl = mapApaasToAppas(requestUrl);
                 String targetUrl = upgradeInsecureEhallUrl(
                         mappedUrl.isEmpty() ? requestUrl : mappedUrl);
-                // 门户页签统一使用桌面 UA（与鸿蒙端一致：整个门户按 PC 端定向，
-                // 认证页也用电脑版，UI 适配只靠注入的 CSS/适屏脚本）。
-                // 之前给认证页强套手机 UA 会把 CAS 会话建成“手机端”，jwapp 服务会以 403 拒绝提供服务。
-                String wantedUa = PORTAL_DESKTOP_UA;
+                // 与鸿蒙端一致：portal 及其服务用桌面 UA，只有统一身份认证页用手机 UA（显示手机版登录卡片）。
+                // 在请求发出前按目标 host 预置 UA，不在 onPageStarted 里 reload，避免打断 CAS 静默跳转。
+                String targetHost = Uri.parse(targetUrl).getHost();
+                String wantedUa = "authserver.njxzc.edu.cn".equals(targetHost)
+                        ? AUTH_MOBILE_UA : PORTAL_DESKTOP_UA;
                 boolean uaChanged = !wantedUa.equals(webView.getSettings().getUserAgentString());
                 if (uaChanged) {
                     webView.getSettings().setUserAgentString(wantedUa);
                 }
-                if (!appasReady && pendingServiceUrl.isEmpty()
-                        && isAppasTargetUrl(targetUrl)) {
-                    pendingServiceUrl = targetUrl;
-                    webView.loadUrl(APPAS_HOME_URL);
-                    return true;
+                if (index == 1) {
+                    // 从门户打开的服务统一放进独立的 serviceWebView，门户工作台保持不动，
+                    // 这样点门户页签返回时不需要重新请求门户、也不会要求重新登录。
+                    if (isPortalServiceUrl(targetUrl, mappedUrl)) {
+                        loadInServiceView(targetUrl);
+                        return true;
+                    }
+                } else if (index == SERVICE_INDEX) {
+                    if (!appasReady && pendingServiceUrl.isEmpty()
+                            && isAppasTargetUrl(targetUrl)) {
+                        pendingServiceUrl = targetUrl;
+                        webView.loadUrl(APPAS_HOME_URL);
+                        return true;
+                    }
                 }
                 if (uaChanged || !mappedUrl.isEmpty() || !targetUrl.equals(requestUrl)) {
                     webView.loadUrl(targetUrl);
@@ -1131,9 +1244,29 @@ public class MainActivity extends Activity {
                         sawAuthPage = true;
                         jwappWarmupStarted = false;
                     }
-                    // 整个门户页签（包括认证页）都用桌面 UA，兜底保持一致
-                    if (!PORTAL_DESKTOP_UA.equals(webView.getSettings().getUserAgentString())) {
-                        webView.getSettings().setUserAgentString(PORTAL_DESKTOP_UA);
+                    // 兜底：认证页用手机 UA，其余用桌面 UA
+                    String wanted = onAuthPage ? AUTH_MOBILE_UA : PORTAL_DESKTOP_UA;
+                    if (!wanted.equals(webView.getSettings().getUserAgentString())) {
+                        webView.getSettings().setUserAgentString(wanted);
+                        webView.post(webView::reload);
+                    }
+                }
+                if (index == SERVICE_INDEX) {
+                    Log.i("NXXSJHB", "service page start: " + url);
+                    if (!serviceVisible) {
+                        serviceVisible = true;
+                        if (serviceWebView != null) {
+                            serviceWebView.setVisibility(View.VISIBLE);
+                        }
+                        webViews[1].setVisibility(View.GONE);
+                    }
+                    boolean auth = url != null && url.contains("authserver.njxzc.edu.cn");
+                    if (auth) {
+                        appasReady = false;
+                    }
+                    String wanted = auth ? AUTH_MOBILE_UA : PORTAL_DESKTOP_UA;
+                    if (!wanted.equals(webView.getSettings().getUserAgentString())) {
+                        webView.getSettings().setUserAgentString(wanted);
                         webView.post(webView::reload);
                     }
                 }
@@ -1146,29 +1279,31 @@ public class MainActivity extends Activity {
             @Override
             public void onPageFinished(WebView webView, String url) {
                 super.onPageFinished(webView, url);
-                if (index == 1) {
-                    Log.i("NXXSJHB", "portal page finish: " + url);
-                    onAuthPage = url != null && url.contains("authserver.njxzc.edu.cn");
-                    updatePortalHeader();
-                    if (onAuthPage) {
+                if (index == 1 || index == SERVICE_INDEX) {
+                    boolean auth = url != null && url.contains("authserver.njxzc.edu.cn");
+                    if (index == 1) {
+                        Log.i("NXXSJHB", "portal page finish: " + url);
+                        onAuthPage = auth;
+                        updatePortalHeader();
+                    } else {
+                        Log.i("NXXSJHB", "service page finish: " + url);
+                    }
+                    if (auth) {
                         webView.evaluateJavascript(REMEMBER_ME_SCRIPT, null);
                     } else {
-                        if (portalFitScript != null && !portalFitScript.isEmpty()) {
-                            webView.evaluateJavascript(portalFitScript, null);
-                        }
-                        if (portalFrameFitScript != null && !portalFrameFitScript.isEmpty()) {
-                            webView.evaluateJavascript(portalFrameFitScript, null);
+                        if (index == 1) {
+                            if (portalFitScript != null && !portalFitScript.isEmpty()) {
+                                webView.evaluateJavascript(portalFitScript, null);
+                            }
+                            if (portalFrameFitScript != null && !portalFrameFitScript.isEmpty()) {
+                                webView.evaluateJavascript(portalFrameFitScript, null);
+                            }
                         }
                         if (serviceFitScript != null && !serviceFitScript.isEmpty()) {
                             webView.evaluateJavascript(serviceFitScript, null);
                         }
                         if (jwappFitScript != null && !jwappFitScript.isEmpty()) {
                             webView.evaluateJavascript(jwappFitScript, null);
-                        }
-                        // 登录后（或工作台加载时）用原生 HTTP 预热 jwapp 会话，写入 _WEU；
-                        // 不经过 WebView、不跟随到 authserver，避免消耗/破坏 CAS 登录态。
-                        if (url != null && url.contains("/xsnew/index.html")) {
-                            warmupJwappNatively();
                         }
                     }
                     // 主动落盘 Cookie，避免切后台/被杀后登录态丢失导致点服务重新登录
@@ -1225,17 +1360,18 @@ public class MainActivity extends Activity {
             @Override
             public boolean onCreateWindow(WebView webView, boolean isDialog,
                                           boolean isUserGesture, android.os.Message resultMsg) {
-                if (index != 1) {
+                if (index != 1 && index != SERVICE_INDEX) {
                     return false;
                 }
-                // 门户服务的 target=_blank / window.open 链接在当前 WebView 中打开（与鸿蒙 onWindowNew 一致）
+                // 门户里 window.open / target=_blank 打开的服务放独立 serviceWebView；
+                // 服务页内部的新窗口继续在 serviceWebView 里打开。
                 WebView temp = new WebView(MainActivity.this);
                 temp.setWebViewClient(new WebViewClient() {
                     @Override
                     public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                         if (request != null && request.getUrl() != null) {
                             try {
-                                webViews[1].loadUrl(request.getUrl().toString());
+                                loadInServiceView(request.getUrl().toString());
                             } catch (Exception ignored) {
                             }
                         }
@@ -1710,6 +1846,14 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        if (currentTab == 1 && serviceVisible) {
+            if (serviceWebView != null && serviceWebView.canGoBack()) {
+                serviceWebView.goBack();
+            } else {
+                hideServiceView();
+            }
+            return;
+        }
         if (currentTab == 1) {
             String currentUrl = webViews[1].getUrl();
             if (currentUrl != null) {
