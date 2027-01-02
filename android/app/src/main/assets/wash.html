@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>洗涤</title>
+<style>
+:root{--blue:#0B57D0;--text:#1F2937;--muted:#6B7280;--bg:#F5F6F8;--line:#E5E7EB}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;color:var(--text)}
+header{background:white;padding:14px 16px 12px;border-bottom:1px solid var(--line)}
+h1{margin:0;font-size:21px}header p{margin:4px 0 0;color:var(--muted);font-size:12px}
+main{padding:12px 16px 24px}
+.section{background:white;border-radius:14px;margin-bottom:12px;overflow:hidden;box-shadow:0 1px 2px rgba(0,0,0,.03)}
+.section-head{display:flex;align-items:center;padding:14px;cursor:pointer}
+.section-title{font-size:17px;font-weight:600;flex:1}
+.toggle{color:var(--blue);font-size:13px}
+.body{padding:0 14px 14px}
+.body.hidden{display:none}
+.line{font-size:13px;color:#4B5563;line-height:1.7;margin:4px 0}
+button{width:100%;height:44px;border:0;border-radius:10px;background:var(--blue);color:white;font-size:15px;font-weight:600;margin-top:12px}
+.secondary{background:#EDF3FF;color:var(--blue)}
+.tip{font-size:11px;color:#9CA3AF;line-height:1.7;margin-top:10px}
+.clock{font-size:17px;font-weight:600;color:var(--blue);margin-top:6px}
+</style>
+</head>
+<body>
+<header><h1>洗涤</h1><p>洗澡与洗衣 · 乐校通 / 胖乖生活</p></header>
+<main>
+  <div class="section">
+    <div class="section-head" onclick="toggle('bath')">
+      <div class="section-title">🚿 洗澡</div>
+      <div class="toggle" id="bathToggle">收起</div>
+    </div>
+    <div class="body" id="bathBody">
+      <div class="line">乐校通 · 支付宝小程序</div>
+      <div class="line">洗澡热水、吹风等服务在乐校通官方小程序中完成，本应用仅提供官方入口。</div>
+      <button onclick="openAlipay('alipays://platformapi/startapp?appId=2021002121631750&page=pages%2Fhome%2Findex')">打开乐校通（支付宝小程序）</button>
+      <div class="tip">如果设备未安装支付宝，会提示无法打开；也可以自行在支付宝搜索“乐校通”。</div>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="section-head" onclick="toggle('laundry')">
+      <div class="section-title">🧺 洗衣</div>
+      <div class="toggle" id="laundryToggle">收起</div>
+    </div>
+    <div class="body" id="laundryBody">
+      <div class="line">胖乖生活 · 订单与空闲机位</div>
+      <div class="line">洗衣订单、下单、扫码、钱包等操作在胖乖生活 H5 中进行；进入后按页面提示登录。</div>
+      <button onclick="native.openLaundry()">查看胖乖生活订单</button>
+      <button class="secondary" onclick="openAlipay('alipays://platformapi/startapp?appId=2018072460764274')">打开胖乖生活（支付宝小程序）</button>
+      <div class="tip">订单页会自动隐藏已完成的历史订单；检测到进行中的订单后，会在预计完成时间推送通知。</div>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="section-head" onclick="toggle('machines')">
+      <div class="section-title">🕒 空闲机位</div>
+      <div class="toggle" id="machinesToggle">展开</div>
+    </div>
+    <div class="body hidden" id="machinesBody">
+      <div class="line">洗135-晓庄学院 · 官方门店公开数据</div>
+      <button onclick="native.loadMachines()">刷新空闲机位</button>
+      <div id="machineList" class="tip">点击“刷新空闲机位”读取当前可用洗衣机。</div>
+    </div>
+  </div>
+</main>
+<script>
+function toggle(name){
+  var body=document.getElementById(name+'Body');
+  var label=document.getElementById(name+'Toggle');
+  if(body.classList.contains('hidden')){body.classList.remove('hidden');label.textContent='收起';}
+  else{body.classList.add('hidden');label.textContent='展开';}
+}
+function openAlipay(uri){native.openUrl(uri)}
+window.onMachines=function(json,message,loading){
+  var box=document.getElementById('machineList');
+  if(loading){box.textContent=message||'正在读取空闲机位…';return;}
+  if(message){box.textContent=message;return;}
+  var data;
+  try{data=JSON.parse(json||'{}');}catch(e){box.textContent='机位数据解析失败';return;}
+  if(!data.types||data.types.length===0){box.textContent='当前没有可用的机型';return;}
+  var html='';
+  data.types.forEach(function(type){
+    html+='<div class="line" style="color:#111827;font-weight:600;margin-top:10px">'+escapeHtml(type.name||'')+
+      ' <span style="font-weight:400;color:#0B57D0">空闲 '+type.idle+'</span>'+
+      (type.working?' <span style="font-weight:400;color:#6B7280">使用中 '+type.working+'</span>':'')+'</div>';
+    if(!type.groups||type.groups.length===0){html+='<div class="tip">暂无空闲设备</div>';return;}
+    type.groups.forEach(function(group){
+      var names=(group.machines||[]).map(function(m){return m.name;}).join('、');
+      html+='<div class="line">'+escapeHtml(group.area||'其他')+'：'+escapeHtml(names)+'</div>';
+    });
+  });
+  box.innerHTML=html;
+};
+function escapeHtml(text){
+  return String(text).replace(/[&<>"']/g,function(ch){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch];});
+}
+</script>
+</body>
+</html>

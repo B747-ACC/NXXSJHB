@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>日历</title>
+<style>
+:root{--blue:#0B57D0;--text:#1F2937;--muted:#6B7280;--bg:#F5F6F8;--line:#E5E7EB;--soft:#EDF3FF}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;color:var(--text);padding-bottom:20px}
+header{background:white;padding:14px 16px 12px;border-bottom:1px solid var(--line);display:flex;align-items:flex-start}
+header .head{flex:1}h1{margin:0;font-size:21px}header p{margin:4px 0 0;color:var(--muted);font-size:12px}
+.sync{background:var(--soft);color:var(--blue);border:0;border-radius:10px;padding:9px 12px;font-size:13px}
+main{padding:12px 16px}
+.panel{background:white;border-radius:14px;padding:12px;margin-bottom:12px;box-shadow:0 1px 2px rgba(0,0,0,.03)}
+.month-row{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+.month-title{font-size:16px;font-weight:600}
+.nav{display:flex;gap:6px}.nav button{border:0;background:var(--soft);color:var(--blue);border-radius:8px;padding:6px 9px;font-size:13px}
+.weekdays,.grid{display:grid;grid-template-columns:repeat(7,1fr);gap:2px}
+.weekdays div{text-align:center;font-size:11px;color:#9CA3AF;padding:6px 0}
+.day{min-height:44px;border-radius:9px;position:relative;text-align:center;padding-top:9px;font-size:13px;color:#374151;cursor:pointer}
+.day.empty{color:transparent;pointer-events:none}
+.day.today{background:var(--soft);color:var(--blue);font-weight:700}
+.day.selected{outline:2px solid var(--blue);color:var(--blue);font-weight:700}
+.day .dot{width:5px;height:5px;border-radius:50%;background:var(--blue);position:absolute;left:50%;bottom:6px;transform:translateX(-50%)}
+.day .dot.imp{background:#F04438}.day .dot.exam{background:#6D28D9}
+.section-title{font-size:15px;font-weight:600;margin:2px 0 8px}
+.day-title{font-size:14px;font-weight:600;margin:2px 0 8px}
+.empty-tip{font-size:12px;color:var(--muted);padding:4px 0 8px}
+.event{padding:9px 10px;background:var(--bg);border-radius:10px;margin-bottom:7px;cursor:pointer}
+.event .et{font-size:14px;font-weight:600}
+.event .ed{font-size:12px;color:var(--muted);margin-top:4px;line-height:1.6;white-space:pre-wrap}
+.event .tag{font-size:11px;color:var(--blue);margin-left:6px;font-weight:400}
+.add{width:100%;height:44px;border:0;border-radius:11px;background:var(--blue);color:white;font-size:15px;font-weight:600;margin-top:4px}
+.modal{position:fixed;inset:0;background:rgba(17,24,39,.55);display:none;align-items:center;justify-content:center;padding:16px;z-index:20}
+.modal.open{display:flex}
+.sheet{background:white;border-radius:16px;width:100%;max-width:560px;padding:16px}
+.sheet h3{margin:0 0 12px;font-size:18px}
+label{display:block;font-size:12px;color:var(--muted);margin:10px 0 4px}
+input,textarea,select{width:100%;border:1px solid var(--line);border-radius:9px;padding:10px;font-size:14px;background:white;color:var(--text)}
+textarea{min-height:76px;resize:vertical}
+.actions{display:flex;gap:8px;margin-top:14px}.actions button{flex:1;height:42px;border-radius:9px;border:0;font-size:14px;font-weight:600}
+.primary{background:var(--blue);color:white}.ghost{background:var(--bg);color:#374151}.danger{background:#FEE2E2;color:#B91C1C}
+.hint{font-size:11px;color:#9CA3AF;line-height:1.7;margin-top:8px}
+.status{font-size:12px;color:var(--muted);margin-left:2px}
+</style>
+</head>
+<body>
+<header>
+  <div class="head"><h1>日历</h1><p>校历 · 考试安排 · 重要事件</p></div>
+  <button class="sync" onclick="loadExams()">同步考试</button>
+</header>
+<main>
+  <div class="panel">
+    <div class="month-row">
+      <div class="month-title" id="monthTitle"></div>
+      <div class="nav">
+        <button onclick="shiftMonth(-1)">上个月</button>
+        <button onclick="goToday()">今天</button>
+        <button onclick="shiftMonth(1)">下个月</button>
+      </div>
+    </div>
+    <div class="weekdays"><div>一</div><div>二</div><div>三</div><div>四</div><div>五</div><div>六</div><div>日</div></div>
+    <div class="grid" id="grid"></div>
+  </div>
+
+  <div class="panel">
+    <div class="day-title" id="dayTitle"></div>
+    <div id="dayEvents"></div>
+  </div>
+
+  <div class="panel">
+    <div class="section-title">2026-2027学年校历 · 重要事件</div>
+    <div id="upcoming"></div>
+    <button class="add" onclick="openEditor()">＋ 添加重要事件</button>
+    <div class="hint">考试安排登录学校融合门户后读取；校历为学校官网 2026-2027 学年校历。校历和考试数据具体以学校通知为准。</div>
+  </div>
+</main>
+
+<div class="modal" id="editor">
+  <div class="sheet">
+    <h3 id="editorTitle">添加重要事件</h3>
+    <label>标题 *</label>
+    <input id="title" maxlength="40" placeholder="例如：高数期中考试">
+    <label>日期 *</label>
+    <input id="date" type="date">
+    <label>颜色</label>
+    <select id="color">
+      <option value="#0B57D0">蓝色</option><option value="#12B76A">绿色</option>
+      <option value="#F79009">橙色</option><option value="#F04438">红色</option>
+      <option value="#7A5AF8">紫色</option><option value="#06AED4">青色</option>
+    </select>
+    <label>备注</label>
+    <textarea id="note" maxlength="200" placeholder="可选"></textarea>
+    <div class="actions">
+      <button class="ghost" onclick="closeEditor()">取消</button>
+      <button class="primary" onclick="saveEditor()">保存</button>
+      <button class="danger" id="deleteBtn" onclick="deleteEditor()" style="display:none">删除</button>
+    </div>
+  </div>
+</div>
+<script>
+const SCHOOL_TERMS=[
+  {id:'2026-2027-1',name:'2026-2027学年第一学期',start:'2026-09-07',end:'2027-01-15'},
+  {id:'2026-2027-2',name:'2026-2027学年第二学期',start:'2027-02-22',end:'2027-07-02'}
+];
+const SCHOOL_EVENTS=[
+  {id:'term1-register',date:'2026-09-05',endDate:'2026-09-06',title:'在校生报到',kind:'开学',note:'9月7日正式上课。'},
+  {id:'term1-first-class',date:'2026-09-07',endDate:'2026-09-07',title:'第一学期正式上课',kind:'开学',note:'第一教学周开始，共19个教学周。'},
+  {id:'freshman-register',date:'2026-09-12',endDate:'2026-09-12',title:'2026级新生报到',kind:'新生',note:'2026级新生报到日。'},
+  {id:'mid-autumn-2026',date:'2026-09-25',endDate:'2026-09-25',title:'中秋节',kind:'假期',note:'假期安排按学校通知执行。'},
+  {id:'national-day-2026',date:'2026-10-01',endDate:'2026-10-01',title:'国庆节',kind:'假期',note:'假期安排按学校通知执行。'},
+  {id:'tao-anniversary',date:'2026-10-18',endDate:'2026-10-18',title:'陶行知诞辰135周年纪念日',kind:'活动',note:'陶行知先生诞辰纪念日。'},
+  {id:'sports-meeting-2026',date:'2026-10-29',endDate:'2026-10-30',title:'校运动会',kind:'活动',note:'校历标注的运动会日期。'},
+  {id:'new-year-2027',date:'2027-01-01',endDate:'2027-01-01',title:'元旦',kind:'假期',note:'假期安排按学校通知执行。'},
+  {id:'winter-vacation',date:'2027-01-16',endDate:'2027-02-19',title:'寒假',kind:'假期',note:'学生1月16日开始放寒假。'},
+  {id:'term2-register',date:'2027-02-20',endDate:'2027-02-21',title:'第二学期学生报到',kind:'开学',note:'2月22日正式上课。'},
+  {id:'term2-first-class',date:'2027-02-22',endDate:'2027-02-22',title:'第二学期正式上课',kind:'开学',note:'第二学期第一教学周开始。'},
+  {id:'school-anniversary-2027',date:'2027-03-15',endDate:'2027-03-15',title:'校庆日',kind:'活动',note:'南京晓庄学院校庆日。'},
+  {id:'qingming-2027',date:'2027-04-05',endDate:'2027-04-05',title:'清明节',kind:'假期',note:'假期安排按学校通知执行。'},
+  {id:'labour-day-2027',date:'2027-05-01',endDate:'2027-05-01',title:'劳动节',kind:'假期',note:'假期安排按学校通知执行。'},
+  {id:'dragon-boat-2027',date:'2027-06-09',endDate:'2027-06-09',title:'端午节',kind:'假期',note:'假期安排按学校通知执行。'},
+  {id:'summer-vacation',date:'2027-07-03',endDate:'2027-09-05',title:'暑假',kind:'假期',note:'学生7月3日开始放暑假。'}
+];
+const IMP_KEY='campus_important_events_v1';
+let monthBase=new Date();monthBase.setDate(1);
+let selectedDate=key(new Date());
+let important=[];let exams=[];let examStatus='';
+let editingId='';
+
+function pad(n){return n<10?'0'+n:''+n}
+function key(d){return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())}
+function parse(s){let p=s.split('-');return new Date(+p[0],+p[1]-1,+p[2])}
+function keyOfDate(s){return s.slice(0,10)}
+function loadImportant(){try{important=JSON.parse(localStorage.getItem(IMP_KEY)||'[]')}catch(e){important=[]}}
+function saveImportant(){localStorage.setItem(IMP_KEY,JSON.stringify(important))}
+function addDays(s){let d=parse(s);d.setDate(d.getDate()+1);return key(d)}
+function termAt(date){
+  for(const t of SCHOOL_TERMS){if(date>=t.start&&date<=t.end)return t;}
+  return null;
+}
+function allDayItems(date){
+  let out=[];
+  for(const e of SCHOOL_EVENTS){if(date>=e.date&&date<=e.endDate)out.push({type:'school',...e});}
+  for(const e of important){if(e.date===date)out.push({type:'important',tag:'重要事件',...e});}
+  for(const e of exams){if(keyOfDate(e.date)===date)out.push({type:'exam',tag:'考试',title:e.course||e.examName,note:[e.timeLabel,e.room?'地点：'+e.room:'',e.seat?'座位：'+e.seat:''].filter(Boolean).join(' · ')});}
+  return out;
+}
+function render(){
+  const y=monthBase.getFullYear(),m=monthBase.getMonth();
+  const monthTitle=document.getElementById('monthTitle');
+  monthTitle.textContent=y+'年'+(m+1)+'月';
+  const grid=document.getElementById('grid');grid.innerHTML='';
+  const first=new Date(y,m,1);let offset=(first.getDay()+6)%7;
+  const daysIn=new Date(y,m+1,0).getDate();
+  for(let i=0;i<offset;i++){let d=document.createElement('div');d.className='day empty';grid.appendChild(d);}
+  const today=key(new Date());
+  for(let day=1;day<=daysIn;day++){
+    const d=key(new Date(y,m,day));const div=document.createElement('div');div.className='day';
+    if(d===today)div.classList.add('today');if(d===selectedDate)div.classList.add('selected');
+    div.textContent=day;
+    const items=allDayItems(d);
+    if(items.length){
+      const dot=document.createElement('span');dot.className='dot'+(items.some(x=>x.type==='important')?' imp':'')+(items.some(x=>x.type==='exam')?' exam':'');div.appendChild(dot);
+    }
+    div.onclick=()=>{selectedDate=d;render();};
+    grid.appendChild(div);
+  }
+  const dayTitle=document.getElementById('dayTitle');
+  const term=termAt(selectedDate);
+  const dd=parse(selectedDate);const wd='星期'+'日一二三四五六'[dd.getDay()];
+  dayTitle.textContent=selectedDate+' '+wd+(term?' · '+term.name:'');
+  const list=document.getElementById('dayEvents');list.innerHTML='';
+  const items=allDayItems(selectedDate);
+  if(!items.length){list.innerHTML='<div class="empty-tip">当天没有考试或重要事件</div>';}
+  items.forEach(item=>{
+    const div=document.createElement('div');div.className='event';
+    const t=document.createElement('div');t.className='et';t.textContent=item.title;
+    if(item.tag){const tag=document.createElement('span');tag.className='tag';tag.textContent=item.tag;t.appendChild(tag);}
+    const d=document.createElement('div');d.className='ed';d.textContent=[item.date+(item.endDate&&item.endDate!==item.date?' 至 '+item.endDate:''),item.kind||'',item.note||''].filter(Boolean).join(' · ');
+    div.appendChild(t);div.appendChild(d);
+    if(item.type==='important'){div.onclick=()=>editEvent(item.id);}
+    list.appendChild(div);
+  });
+  renderUpcoming();
+}
+function renderUpcoming(){
+  const box=document.getElementById('upcoming');box.innerHTML='';
+  const start=new Date();start.setHours(0,0,0,0);
+  const future=[];
+  for(const e of SCHOOL_EVENTS){if(parse(e.endDate||e.date)>=start)future.push({date:e.date,title:e.title,note:e.note,tag:e.kind,type:'school'});}
+  for(const e of important){if(parse(e.date)>=start)future.push({date:e.date,title:e.title,note:e.note,tag:'重要事件',type:'important'});}
+  for(const e of exams){if(parse(keyOfDate(e.date))>=start)future.push({date:keyOfDate(e.date),title:e.course||e.examName,note:e.timeLabel+' '+(e.room||''),tag:'考试',type:'exam'});}
+  future.sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0);
+  if(!future.length){box.innerHTML='<div class="empty-tip">暂无即将到来的重要事件</div>';}
+  future.slice(0,20).forEach(item=>{
+    const div=document.createElement('div');div.className='event';
+    const t=document.createElement('div');t.className='et';t.textContent=item.title;
+    if(item.tag){const tag=document.createElement('span');tag.className='tag';tag.textContent=item.tag;t.appendChild(tag);}
+    const d=document.createElement('div');d.className='ed';d.textContent=item.date+(item.note?' · '+item.note:'');
+    div.appendChild(t);div.appendChild(d);box.appendChild(div);
+  });
+}
+function shiftMonth(delta){monthBase.setMonth(monthBase.getMonth()+delta);render();}
+function goToday(){monthBase=new Date();monthBase.setDate(1);selectedDate=key(new Date());render();}
+function openEditor(date){editingId='';document.getElementById('editorTitle').textContent='添加重要事件';document.getElementById('title').value='';document.getElementById('date').value=date||selectedDate;document.getElementById('note').value='';document.getElementById('color').value='#0B57D0';document.getElementById('deleteBtn').style.display='none';document.getElementById('editor').classList.add('open');}
+function editEvent(id){const e=important.find(x=>x.id===id);if(!e)return;editingId=id;document.getElementById('editorTitle').textContent='编辑重要事件';document.getElementById('title').value=e.title;document.getElementById('date').value=e.date;document.getElementById('note').value=e.note||'';document.getElementById('color').value=e.color||'#0B57D0';document.getElementById('deleteBtn').style.display='block';document.getElementById('editor').classList.add('open');}
+function closeEditor(){document.getElementById('editor').classList.remove('open');}
+function saveEditor(){
+  const title=document.getElementById('title').value.trim(),date=document.getElementById('date').value,note=document.getElementById('note').value.trim(),color=document.getElementById('color').value;
+  if(!title||!date){native.toast('请填写标题和日期');return;}
+  if(editingId){const e=important.find(x=>x.id===editingId);if(e){e.title=title;e.date=date;e.note=note;e.color=color;}}
+  else{important.push({id:'ev'+Date.now(),title,date,note,color});}
+  saveImportant();closeEditor();selectedDate=date;monthBase=parse(date);monthBase.setDate(1);render();
+}
+function deleteEditor(){if(!editingId)return;important=important.filter(x=>x.id!==editingId);saveImportant();closeEditor();render();}
+function loadImportantOnce(){loadImportant();render();}
+function loadExams(){
+  exams=[];examStatus='正在读取考试安排…';render();
+  try{native.loadExams();}catch(e){examStatus='无法读取考试安排';render();}
+}
+window.onExams=function(json,message){
+  try{exams=JSON.parse(json||'[]');}catch(e){exams=[];}
+  examStatus=message||'';
+  render();
+};
+document.addEventListener('DOMContentLoaded',function(){
+  loadImportant();render();loadExams();
+});
+</script>
+</body>
+</html>

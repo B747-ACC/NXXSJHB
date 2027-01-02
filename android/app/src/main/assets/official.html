@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>官网</title>
+<style>
+:root{--blue:#0B57D0;--text:#1F2937;--muted:#6B7280;--bg:#F5F6F8;--line:#E5E7EB}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;color:var(--text)}
+header{background:white;padding:14px 16px 12px;border-bottom:1px solid var(--line)}
+h1{margin:0;font-size:21px}
+header p{margin:4px 0 0;color:var(--muted);font-size:12px}
+main{padding:8px 16px 22px}
+h2{font-size:13px;color:#4B5563;margin:16px 0 8px;font-weight:600}
+.card{display:flex;align-items:center;background:white;border-radius:12px;padding:12px 12px 12px 14px;margin:8px 0;box-shadow:0 1px 2px rgba(0,0,0,.03)}
+.tag{width:50px;height:40px;border-radius:10px;color:white;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:none}
+.cet{background:#0B57D0}.ntce{background:#B45309}.ncre{background:#0F766E}.psc{background:#6D28D9}.tem{background:#0B57D0}
+.card .body{flex:1;min-width:0;margin-left:12px}
+.title{font-size:16px;font-weight:500}
+.sub{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:3px}
+.arrow{font-size:24px;color:#9CA3AF;margin-left:6px}
+.note{font-size:11px;color:#9CA3AF;line-height:1.7;padding:8px 0 0}
+.footer{font-size:11px;color:#8B5E34;background:#FFF7E6;border-radius:10px;padding:10px 12px;margin-top:12px;line-height:1.7}
+.modal{position:fixed;inset:0;background:rgba(17,24,39,.55);display:none;align-items:flex-start;justify-content:center;padding:14px;overflow:auto;z-index:10}
+.modal.open{display:flex}
+.sheet{background:white;border-radius:18px;max-width:560px;width:100%;margin:16px 0 30px;overflow:hidden}
+.sheet-head{display:flex;align-items:center;padding:12px 14px;border-bottom:1px solid var(--line)}
+.sheet-head strong{flex:1;font-size:17px}
+.close{font-size:26px;line-height:1;color:#6B7280;background:none;border:0;padding:2px 8px}
+.sheet-body{padding:14px}
+.step{width:100%;border-radius:12px;display:block;margin:0 0 10px}
+.qr-wrap{text-align:center;padding:8px 0 2px}
+.qr{width:220px;height:220px;object-fit:contain;border:1px solid var(--line);border-radius:12px;cursor:pointer}
+.save{width:100%;height:46px;border:0;border-radius:12px;background:var(--blue);color:white;font-size:16px;font-weight:600;margin-top:12px}
+.caption{color:var(--muted);font-size:12px;text-align:center;margin:8px 0 0}
+.tip{font-size:11px;color:#9CA3AF;margin-top:10px;line-height:1.6}
+</style>
+</head>
+<body>
+<header>
+  <h1>官网</h1>
+  <p>考试官网入口</p>
+</header>
+<main>
+  <h2>全国大学英语四、六级考试（CET）</h2>
+  <div class="card" onclick="openUrl('https://cet-bm.neea.edu.cn/')"><div class="tag cet">CET</div><div class="body"><div class="title">四六级报名</div><div class="sub">全国大学英语四、六级考试报名网</div></div><div class="arrow">›</div></div>
+  <div class="card" onclick="openUrl('https://cet.neea.edu.cn/cet/')"><div class="tag cet">CET</div><div class="body"><div class="title">四六级成绩查询</div><div class="sub">中国教育考试网 CET 成绩查询</div></div><div class="arrow">›</div></div>
+
+  <h2>中小学教师资格考试（NTCE）</h2>
+  <div class="card" onclick="openUrl('https://ntcebmxt.neea.edu.cn/Home/IndexOfHome')"><div class="tag ntce">NTCE</div><div class="body"><div class="title">教资报名</div><div class="sub">中小学教师资格考试报名系统</div></div><div class="arrow">›</div></div>
+  <div class="card" onclick="openUrl('https://ntce.neea.edu.cn/ntce/')"><div class="tag ntce">NTCE</div><div class="body"><div class="title">教资成绩查询</div><div class="sub">中国教育考试网中小学教师资格考试成绩查询</div></div><div class="arrow">›</div></div>
+
+  <h2>全国计算机等级考试（NCRE）</h2>
+  <div class="card" onclick="openUrl('https://ncre-bm.neea.cn/')"><div class="tag ncre">NCRE</div><div class="body"><div class="title">计算机等级报名</div><div class="sub">全国计算机等级考试报名网（南晓设考点）</div></div><div class="arrow">›</div></div>
+  <div class="card" onclick="openUrl('https://ncre.neea.edu.cn/results/')"><div class="tag ncre">NCRE</div><div class="body"><div class="title">计算机等级成绩查询</div><div class="sub">中国教育考试网 NCRE 成绩查询</div></div><div class="arrow">›</div></div>
+
+  <h2>普通话水平测试（PSC）</h2>
+  <div class="card" onclick="openUrl('https://jsprebm.cltt.org/pscweb/index.html')"><div class="tag psc">PSC</div><div class="body"><div class="title">普通话报名</div><div class="sub">江苏省普通话水平测试在线报名系统</div></div><div class="arrow">›</div></div>
+  <div class="card" onclick="openGuide()"><div class="tag psc">PSC</div><div class="body"><div class="title">普通话准考证号查询</div><div class="sub">四步图文指引 · 扫码关注公众号</div></div><div class="arrow">›</div></div>
+  <div class="card" onclick="openUrl('https://www.cltt.org/#/scoreQuery')"><div class="tag psc">PSC</div><div class="body"><div class="title">普通话成绩查询</div><div class="sub">国家普通话水平测试网 · 成绩查询</div></div><div class="arrow">›</div></div>
+
+  <h2>全国高等学校英语专业四、八级考试（TEM）</h2>
+  <div class="card" onclick="openUrl('https://tem.fltonline.cn/')"><div class="tag tem">TEM</div><div class="body"><div class="title">专四专八报名</div><div class="sub">全国高等学校英语专业四、八级考试官网</div></div><div class="arrow">›</div></div>
+  <div class="card" onclick="openUrl('https://tem.fltonline.cn/?p=75040')"><div class="tag tem">TEM</div><div class="body"><div class="title">专四专八成绩说明</div><div class="sub">成绩由考点院校发布 · 官方说明</div></div><div class="arrow">›</div></div>
+
+  <div class="footer">点击入口将打开系统浏览器访问官方网站。报名时间、缴费和成绩以考试院官网通知为准；专四专八仅限英语专业，成绩由考点院校发布。</div>
+  <div class="note">版本 1.0.0 · 本应用由个人开发者维护，非南京晓庄学院官方应用。</div>
+</main>
+
+<div class="modal" id="guide">
+  <div class="sheet">
+    <div class="sheet-head"><strong>普通话准考证号查询</strong><button class="close" onclick="closeGuide()">×</button></div>
+    <div class="sheet-body">
+      <div style="font-size:13px;color:#6B7280;margin-bottom:10px">四步图文指引 · 请按以下步骤完成查询</div>
+      <img class="step" src="psc_ticket_step1.png" alt="步骤1">
+      <img class="step" src="psc_ticket_step2.png" alt="步骤2">
+      <img class="step" src="psc_ticket_step3.png" alt="步骤3">
+      <img class="step" src="psc_ticket_step4.png" alt="步骤4">
+      <div class="qr-wrap"><img class="qr" src="psc_ticket_qr.png" onclick="openQr()" alt="公众号二维码"></div>
+      <div class="caption">点击二维码可放大、保存到相册</div>
+      <button class="save" onclick="native.saveQrToGallery()">保存二维码到相册</button>
+      <div class="tip">二维码为学校普通话测试相关公众号入口；如页面打开后无法访问，请检查网络或联系测试站。</div>
+    </div>
+  </div>
+</div>
+<div class="modal" id="qrPreview">
+  <div class="sheet" style="background:white">
+    <div class="sheet-head"><strong>公众号二维码</strong><button class="close" onclick="closeQr()">×</button></div>
+    <div class="sheet-body" style="text-align:center">
+      <img src="psc_ticket_qr.png" style="width:100%;max-width:420px;border-radius:12px">
+      <button class="save" onclick="native.saveQrToGallery()">保存二维码到相册</button>
+    </div>
+  </div>
+</div>
+<script>
+function openUrl(url){native.openUrl(url)}
+function openGuide(){document.getElementById('guide').classList.add('open')}
+function closeGuide(){document.getElementById('guide').classList.remove('open')}
+function openQr(){document.getElementById('qrPreview').classList.add('open')}
+function closeQr(){document.getElementById('qrPreview').classList.remove('open')}
+</script>
+</body>
+</html>
