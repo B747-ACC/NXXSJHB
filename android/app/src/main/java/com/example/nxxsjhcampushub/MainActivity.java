@@ -132,6 +132,7 @@ public class MainActivity extends Activity {
     private boolean jwappWarmupStarted = false;
     private boolean serviceWarmupStarted = false;
     private WebView warmupWebView;
+    private long warmupLastStart = 0;
 
     private LinearLayout washRoot;
     private ScrollView washScroll;
@@ -1177,6 +1178,9 @@ public class MainActivity extends Activity {
                         // 没有这一步，/serviceShow 会返回空的 grantData，服务拿不到 gid。
                         if (sawAuthPage) {
                             sawAuthPage = false;
+                            // 安卓初始会话可能只有短的 _WEU，考试接口不报 403，走不到“403 才预热”。
+                            // 为与鸿蒙拥有完整 jwapp 会话一致，登录后无条件预热一次（新票据，SSO 才会成功）。
+                            injectJwappWarmup();
                             startExamFetch(true);
                         }
                     }
@@ -2453,6 +2457,11 @@ public class MainActivity extends Activity {
 
     private void injectJwappWarmup() {
         try {
+            long now = System.currentTimeMillis();
+            if (now - warmupLastStart < 6000L) {
+                return;
+            }
+            warmupLastStart = now;
             if (warmupWebView == null) {
                 WebView warm = new WebView(this);
                 WebSettings settings = warm.getSettings();
