@@ -131,6 +131,7 @@ public class MainActivity extends Activity {
     private boolean sawAuthPage = false;
     private boolean jwappWarmupStarted = false;
     private boolean serviceWarmupStarted = false;
+    private WebView warmupWebView;
 
     private LinearLayout washRoot;
     private ScrollView washScroll;
@@ -2452,28 +2453,55 @@ public class MainActivity extends Activity {
 
     private void injectJwappWarmup() {
         try {
-            // 与鸿蒙端 Per-host UA 对齐：隐藏 iframe 走 authserver 时必须带移动 UA，
-            // 否则 authserver 的 BROWSER_FINGERPRINT 与登录时不一致，SSO 不会成功，
-            // jwapp 会话建不起来（/serviceShow 的 grantData 就会是空的）。
-            webViews[1].getSettings().setUserAgentString(AUTH_MOBILE_UA);
-            String script = "(function(){try{"
-                    + "var id='__android_jwapp_warmup';var old=document.getElementById(id);"
-                    + "if(old&&old.parentNode){old.parentNode.removeChild(old);}"
-                    + "var service='https://ehall.njxzc.edu.cn/jwapp/sys/studentWdksapApp/modules/wdksap/dqxnxq.do';"
-                    + "var f=document.createElement('iframe');f.id=id;f.style.display='none';"
-                    + "f.src='https://authserver.njxzc.edu.cn/authserver/login?service='+encodeURIComponent(service)+'&_t='+Date.now();"
-                    + "(document.body||document.documentElement).appendChild(f);"
-                    + "setTimeout(function(){try{if(f.parentNode)f.parentNode.removeChild(f);}catch(e){}},12000);"
-                    + "return 'ok';}catch(e){return 'err';}})()";
-            webViews[1].evaluateJavascript(script, null);
-            mainHandler.postDelayed(() -> {
-                try {
-                    if (webViews[1] != null) {
-                        webViews[1].getSettings().setUserAgentString(PORTAL_DESKTOP_UA);
+            if (warmupWebView == null) {
+                WebView warm = new WebView(this);
+                WebSettings settings = warm.getSettings();
+                settings.setJavaScriptEnabled(true);
+                settings.setDomStorageEnabled(true);
+                settings.setUserAgentString(AUTH_MOBILE_UA);
+                settings.setJavaScriptCanOpenWindowsAutomatically(true);
+                settings.setSupportMultipleWindows(false);
+                CookieManager.getInstance().setAcceptCookie(true);
+                CookieManager.getInstance().setAcceptThirdPartyCookies(warm, true);
+                warm.setAlpha(0f);
+                warm.setClickable(false);
+                warm.setFocusable(false);
+                warm.setWebViewClient(new WebViewClient() {
+                    @Override
+                    public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                        if (request == null || !request.isForMainFrame()) {
+                            return false;
+                        }
+                        String target = request.getUrl().toString();
+                        String host = Uri.parse(target).getHost();
+                        // 复刻鸿蒙 Per-host UA：认证服务器用手机 UA，ehall/jwapp 用桌面 UA
+                        String wanted = "authserver.njxzc.edu.cn".equals(host)
+                                ? AUTH_MOBILE_UA : PORTAL_DESKTOP_UA;
+                        if (!wanted.equals(view.getSettings().getUserAgentString())) {
+                            view.getSettings().setUserAgentString(wanted);
+                            view.loadUrl(target);
+                            return true;
+                        }
+                        return false;
                     }
-                } catch (Exception ignored) {
+
+                    @Override
+                    public void onPageFinished(WebView view, String url) {
+                        super.onPageFinished(view, url);
+                        appendLog("warmup page finish: " + url);
+                    }
+                });
+                ViewGroup parent = (ViewGroup) webViews[1].getParent();
+                if (parent != null) {
+                    parent.addView(warm, new FrameLayout.LayoutParams(1, 1));
                 }
-            }, 3500);
+                warmupWebView = warm;
+            }
+            String service = "https://ehall.njxzc.edu.cn/jwapp/sys/studentWdksapApp/modules/wdksap/dqxnxq.do";
+            String start = "https://authserver.njxzc.edu.cn/authserver/login?service="
+                    + android.net.Uri.encode(service) + "&_t=" + System.currentTimeMillis();
+            appendLog("warmup start");
+            warmupWebView.loadUrl(start);
         } catch (Exception ignored) {
         }
     }
