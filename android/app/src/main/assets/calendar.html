@@ -559,13 +559,14 @@ function buildColorSwatches(){
   });
 }
 
-window.onExams=function(json,message){
+window.onExams=function(json,message,label){
   calendarLoading=false;
   try{exams=JSON.parse(json||'[]');}catch(e){exams=[];}
   if(!Array.isArray(exams))exams=[];
   const msg=message||'';
-  if(/登录|失败/.test(msg)){calendarError=msg;fetchedLabel='';}
-  else{calendarError='';const d=new Date();fetchedLabel=pad(d.getHours())+':'+pad(d.getMinutes());}
+  const savedLabel=label||'';
+  if(/登录|失败/.test(msg)){calendarError=msg;fetchedLabel=savedLabel;}
+  else{calendarError='';fetchedLabel=savedLabel||(pad(new Date().getHours())+':'+pad(new Date().getMinutes()));}
   render();
 };
 window.onSchoolCalendar=function(json,success){

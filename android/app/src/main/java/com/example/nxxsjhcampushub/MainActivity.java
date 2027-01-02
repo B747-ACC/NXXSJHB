@@ -98,7 +98,11 @@ public class MainActivity extends Activity {
     };
 
     private static final String EXAM_API = "https://ehall.njxzc.edu.cn/jwapp/sys/studentWdksapApp";
+    private static final String EXAM_SERVICE_ID = "1526222636891049984";
     private static final String EHAIL_COOKIE_URL = "https://ehall.njxzc.edu.cn/jwapp/";
+    private static final String EXAM_CACHE_PREFS = "exam_cache";
+    private static final String EXAM_CACHE_JSON = "exams_json";
+    private static final String EXAM_CACHE_LABEL = "fetched_label";
     private static final int REQ_STORAGE_QR = 3001;
     private static final int REQ_EXPORT_LOG = 3003;
 
@@ -2279,6 +2283,8 @@ public class MainActivity extends Activity {
     }
 
     private void startExamFetch(boolean allowWarmup) {
+        // 先把上次成功读取的考试安排显示出来（与鸿蒙日历缓存一致），再走网络刷新。
+        deliverCachedExams();
         String portalUrl;
         try {
             portalUrl = webViews[1].getUrl();
@@ -2286,32 +2292,36 @@ public class MainActivity extends Activity {
             portalUrl = "";
         }
         if (portalUrl == null || portalUrl.contains("authserver.njxzc.edu.cn")) {
-            deliverExams("[]", "请先到门户登录学校统一身份认证");
+            deliverExamError("no_session");
             return;
         }
         final String cookie = getEhallCookie();
         if (cookie.isEmpty()) {
-            deliverExams("[]", "请先到门户登录学校统一身份认证");
+            deliverExamError("no_session");
             return;
         }
         new Thread(() -> {
             try {
                 String json = fetchExamJson(cookie);
                 Log.i("NXXSJHB", "exam fetch ok");
-                deliverExams(json, json.equals("[]") ? "未找到考试安排" : "已读取考试安排");
+                String label = examFetchedLabel();
+                saveExamCache(json, label);
+                deliverExams(json, json.equals("[]") ? "未找到考试安排" : "已读取考试安排", label);
             } catch (Exception error) {
                 String message = error.getMessage() == null ? "" : error.getMessage();
                 Log.i("NXXSJHB", "exam fetch failed: " + message);
                 boolean needsWarmup = "LOGIN_REQUIRED".equals(message)
-                        || message.startsWith("HTTP 403");
+                        || message.startsWith("HTTP 403")
+                        || message.startsWith("HTTP 302");
                 if (allowWarmup && needsWarmup) {
-                    // 仅在 jwapp 会话缺失（接口返回未登录/403）时预热；预热走原生 HTTP，不碰 CAS
+                    // 门户登录态在，但 jwapp 子会话缺失（302/403）时，走原生 HTTP 打开
+                    // 门户“我的考试安排”服务的 gid 入口补会话；不碰 CAS。
                     runOnUiThread(() -> {
                         warmupJwappNatively();
                         mainHandler.postDelayed(() -> startExamFetch(false), 6000);
                     });
                 } else {
-                    deliverExams("[]", "读取失败，请确认已登录融合门户后重试");
+                    deliverExamError("LOGIN_REQUIRED".equals(message) ? "login_required" : "generic");
                 }
             }
         }).start();
@@ -2348,9 +2358,58 @@ public class MainActivity extends Activity {
         return kept.length() == 0 ? pair : kept + "; " + pair;
     }
 
+    private static class HttpGetResult {
+        int status;
+        String cookie;
+        String body;
+        String location;
+    }
+
+    private HttpGetResult httpGetCollect(String url, String cookie, String accept,
+                                         List<String> captured) throws Exception {
+        HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
+        connection.setInstanceFollowRedirects(false);
+        connection.setConnectTimeout(10000);
+        connection.setReadTimeout(12000);
+        connection.setRequestMethod("GET");
+        connection.setRequestProperty("User-Agent", PORTAL_DESKTOP_UA);
+        connection.setRequestProperty("Accept", accept);
+        connection.setRequestProperty("Referer", "https://ehall.njxzc.edu.cn/xsnew/index.html");
+        if (cookie != null && !cookie.isEmpty()) {
+            connection.setRequestProperty("Cookie", cookie);
+        }
+        int status = connection.getResponseCode();
+        String merged = cookie == null ? "" : cookie;
+        Map<String, List<String>> headers = connection.getHeaderFields();
+        if (headers != null) {
+            for (Map.Entry<String, List<String>> entry : headers.entrySet()) {
+                if (entry.getKey() != null
+                        && entry.getKey().equalsIgnoreCase("Set-Cookie")
+                        && entry.getValue() != null) {
+                    for (String value : entry.getValue()) {
+                        captured.add(value);
+                        merged = mergeSetCookie(merged, value);
+                    }
+                }
+            }
+        }
+        String body = "";
+        if (status >= 200 && status < 300) {
+            body = readStream(connection.getInputStream());
+        }
+        HttpGetResult result = new HttpGetResult();
+        result.status = status;
+        result.cookie = merged;
+        result.body = body;
+        result.location = connection.getHeaderField("Location");
+        connection.disconnect();
+        return result;
+    }
+
     /**
-     * 用原生 HTTP 请求一次 jwapp 页面，只收集响应里的 Set-Cookie（_WEU 等）写回 WebView。
-     * 不跟随跳转到 authserver，因此不会消耗 CAS 票据、不会把门户会话踢掉。
+     * 门户登录态还在，但 jwapp 子会话缺失时，用《我的考试安排》服务的 gid 入口补会话：
+     * serviceShow 拿 gid -> 打开带 gid 的 jwapp 入口 -> 服务端种下 _WEU@/jwapp/ 等 Cookie。
+     * 全程原生 HTTP，不跳 authserver，不消耗 CAS 票据。
      */
     private void warmupJwappNatively() {
         if (jwappWarmupStarted) {
@@ -2358,63 +2417,52 @@ public class MainActivity extends Activity {
         }
         jwappWarmupStarted = true;
         final String baseUrl = "https://ehall.njxzc.edu.cn/jwapp/";
-        String cookie = CookieManager.getInstance().getCookie(baseUrl);
-        if (cookie == null || cookie.isEmpty()) {
-            cookie = CookieManager.getInstance().getCookie("https://ehall.njxzc.edu.cn/");
-        }
-        final String initialCookie = cookie == null ? "" : cookie;
+        final String initialCookie = getEhallCookie();
         new Thread(() -> {
             final List<String> captured = new ArrayList<>();
             String currentCookie = initialCookie;
-            String currentUrl = "https://ehall.njxzc.edu.cn/jwapp/sys/studentWdksapApp/"
-                    + "*default/index.do?campus_warmup=" + System.currentTimeMillis();
-            int status = -1;
+            StringBuilder log = new StringBuilder();
             try {
-                for (int step = 0; step < 3; step++) {
-                    HttpURLConnection connection =
-                            (HttpURLConnection) new URL(currentUrl).openConnection();
-                    connection.setInstanceFollowRedirects(false);
-                    connection.setConnectTimeout(10000);
-                    connection.setReadTimeout(12000);
-                    connection.setRequestMethod("GET");
-                    connection.setRequestProperty("User-Agent", PORTAL_DESKTOP_UA);
-                    connection.setRequestProperty("Accept", "text/html,application/xhtml+xml,*/*");
-                    connection.setRequestProperty("Referer", "https://ehall.njxzc.edu.cn/xsnew/index.html");
-                    if (!currentCookie.isEmpty()) {
-                        connection.setRequestProperty("Cookie", currentCookie);
-                    }
-                    status = connection.getResponseCode();
-                    Map<String, List<String>> headers = connection.getHeaderFields();
-                    if (headers != null) {
-                        for (Map.Entry<String, List<String>> entry : headers.entrySet()) {
-                            if (entry.getKey() != null
-                                    && entry.getKey().equalsIgnoreCase("Set-Cookie")
-                                    && entry.getValue() != null) {
-                                for (String value : entry.getValue()) {
-                                    captured.add(value);
-                                    currentCookie = mergeSetCookie(currentCookie, value);
+                String serviceShowUrl = "https://ehall.njxzc.edu.cn/serviceShow?serviceId="
+                        + EXAM_SERVICE_ID + "&isMobile=0";
+                HttpGetResult show = httpGetCollect(serviceShowUrl, currentCookie,
+                        "application/json", captured);
+                currentCookie = show.cookie;
+                log.append("serviceShow=").append(show.status);
+                if (show.status == 200 && show.body != null && !show.body.isEmpty()) {
+                    JSONObject root = new JSONObject(show.body);
+                    JSONObject data = root.optJSONObject("data");
+                    JSONArray grants = data == null ? null : data.optJSONArray("grantData");
+                    JSONObject grant = grants == null || grants.length() == 0
+                            ? null : grants.optJSONObject(0);
+                    String grantUrl = grant == null ? "" : grant.optString("serviceUrl", "");
+                    if (!grantUrl.isEmpty()) {
+                        String currentUrl = grantUrl;
+                        for (int step = 0; step < 3; step++) {
+                            HttpGetResult page = httpGetCollect(currentUrl, currentCookie,
+                                    "text/html,application/xhtml+xml,*/*", captured);
+                            currentCookie = page.cookie;
+                            log.append(", grant=").append(page.status);
+                            if (page.status >= 300 && page.status < 400 && page.location != null) {
+                                String next = new URL(new URL(currentUrl), page.location).toString();
+                                String host = Uri.parse(next).getHost();
+                                if (host != null && host.contains("authserver")) {
+                                    log.append(" -> authserver(stop)");
+                                    break;
                                 }
+                                currentUrl = next;
+                                continue;
                             }
-                        }
-                    }
-                    String location = connection.getHeaderField("Location");
-                    connection.disconnect();
-                    if (status >= 300 && status < 400 && location != null) {
-                        String next = new URL(new URL(currentUrl), location).toString();
-                        String host = Uri.parse(next).getHost();
-                        if (host != null && host.contains("authserver")) {
-                            // 需要 CAS：放弃，绝不向 authserver 发请求
                             break;
                         }
-                        currentUrl = next;
-                        continue;
+                    } else {
+                        log.append(", grant url empty");
                     }
-                    break;
                 }
             } catch (Exception error) {
                 Log.i("NXXSJHB", "native jwapp warmup failed: " + error.getMessage());
             }
-            final int finalStatus = status;
+            final String logMessage = log.toString();
             runOnUiThread(() -> {
                 try {
                     for (String value : captured) {
@@ -2423,16 +2471,15 @@ public class MainActivity extends Activity {
                     CookieManager.getInstance().flush();
                 } catch (Exception ignored) {
                 }
-                Log.i("NXXSJHB", "native jwapp warmup status=" + finalStatus
+                Log.i("NXXSJHB", "native jwapp warmup " + logMessage
                         + " setCookies=" + captured.size());
+                jwappWarmupStarted = false;
                 mainHandler.postDelayed(() -> {
                     try {
                         saveSessionCookieSnapshot();
                     } catch (Exception ignored) {
                     }
                 }, 800);
-                // 注意：不要再加载 jwapp 隐藏 iframe（会走 CAS 跳转、把 ehall 会话踢掉），
-                // 这里只做原生 HTTP 预热 + Set-Cookie 写回，保证登录态不被破坏。
             });
         }).start();
     }
@@ -2457,14 +2504,73 @@ public class MainActivity extends Activity {
     }
 
     private void deliverExams(String json, String message) {
+        deliverExams(json, message, "");
+    }
+
+    private void deliverExams(String json, String message, String label) {
         String script = "window.onExams("
-                + JSONObject.quote(json) + "," + JSONObject.quote(message) + ")";
+                + JSONObject.quote(json) + "," + JSONObject.quote(message) + ","
+                + JSONObject.quote(label == null ? "" : label) + ")";
         mainHandler.post(() -> {
             try {
                 webViews[0].evaluateJavascript(script, null);
             } catch (Exception ignored) {
             }
         });
+    }
+
+    private String[] loadExamCache() {
+        SharedPreferences prefs = getSharedPreferences(EXAM_CACHE_PREFS, MODE_PRIVATE);
+        String json = prefs.getString(EXAM_CACHE_JSON, null);
+        if (json == null) {
+            return null;
+        }
+        String label = prefs.getString(EXAM_CACHE_LABEL, "");
+        return new String[]{json, label == null ? "" : label};
+    }
+
+    private void saveExamCache(String json, String label) {
+        getSharedPreferences(EXAM_CACHE_PREFS, MODE_PRIVATE).edit()
+                .putString(EXAM_CACHE_JSON, json)
+                .putString(EXAM_CACHE_LABEL, label == null ? "" : label)
+                .apply();
+    }
+
+    private String examFetchedLabel() {
+        SimpleDateFormat format = new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA);
+        format.setTimeZone(TimeZone.getDefault());
+        return format.format(new Date());
+    }
+
+    private void deliverCachedExams() {
+        String[] cache = loadExamCache();
+        if (cache != null) {
+            deliverExams(cache[0], "已读取缓存的考试安排", cache[1]);
+        }
+    }
+
+    private void deliverExamError(String kind) {
+        String[] cache = loadExamCache();
+        boolean hasCache = cache != null;
+        String message;
+        if ("no_session".equals(kind)) {
+            message = hasCache
+                    ? "门户登录状态已过期，当前显示的是上次保存的考试安排；请打开“门户”重新登录，再回到日历刷新。"
+                    : "请先打开“门户”完成登录，再回到日历查看考试安排。";
+        } else if ("login_required".equals(kind)) {
+            message = hasCache
+                    ? "门户登录状态已过期，当前显示的是上次保存的考试安排；请打开“门户”重新登录，再回到日历刷新。"
+                    : "门户登录状态已过期，请打开“门户”重新登录，再回到日历刷新。";
+        } else {
+            message = hasCache
+                    ? "读取考试安排失败，当前显示的是上次保存的考试安排，请检查网络后重试。"
+                    : "读取考试安排失败，请检查网络后重试。";
+        }
+        if (hasCache) {
+            deliverExams(cache[0], message, cache[1]);
+        } else {
+            deliverExams("[]", message, "");
+        }
     }
 
     private String fetchExamJson(String cookie) throws Exception {
@@ -2544,9 +2650,7 @@ public class MainActivity extends Activity {
         connection.setDoOutput(true);
         connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
         connection.setRequestProperty("phoneBrand", "OTHER");
-        connection.setRequestProperty("User-Agent",
-                "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 "
-                        + "(KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36");
+        connection.setRequestProperty("User-Agent", PORTAL_DESKTOP_UA);
         if (!cookie.isEmpty()) {
             connection.setRequestProperty("Cookie", cookie);
         }
