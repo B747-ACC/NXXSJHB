@@ -1,0 +1,16 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "南晓学生聚合办"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "南晓学生聚合办：整合日历、门户、选课、洗涤、官网和我的六个板块的鸿蒙应用"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "南晓学生聚合办"
+    }
+  ]
+}

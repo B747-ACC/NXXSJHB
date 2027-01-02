@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+  <title>学生门户未配置</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      background: #f2f4f8;
+      color: #1f2937;
+      font-family: -apple-system, BlinkMacSystemFont, "HarmonyOS Sans SC", "PingFang SC", sans-serif;
+    }
+    .card {
+      width: 100%;
+      max-width: 520px;
+      background: #ffffff;
+      border-radius: 20px;
+      padding: 28px 24px;
+      box-shadow: 0 12px 36px rgba(31, 41, 55, 0.10);
+    }
+    .badge {
+      display: inline-block;
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: #eaf1ff;
+      color: #0b57d0;
+      font-size: 12px;
+      letter-spacing: 0.5px;
+    }
+    h1 {
+      margin: 16px 0 8px;
+      font-size: 24px;
+      line-height: 1.35;
+    }
+    p {
+      margin: 8px 0;
+      line-height: 1.75;
+      color: #4b5563;
+      font-size: 15px;
+    }
+    code {
+      display: inline-block;
+      padding: 2px 6px;
+      border-radius: 6px;
+      background: #f3f4f6;
+      color: #0b57d0;
+      font-family: ui-monospace, Menlo, Consolas, monospace;
+      font-size: 13px;
+    }
+    .steps {
+      margin: 18px 0 0;
+      padding: 16px;
+      border-radius: 14px;
+      background: #f8fafc;
+      color: #374151;
+      font-size: 14px;
+      line-height: 1.9;
+    }
+    .note {
+      margin-top: 18px;
+      padding-top: 14px;
+      border-top: 1px dashed #dbe2ea;
+      font-size: 12px;
+      color: #6b7280;
+    }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <span class="badge">PORTAL</span>
+    <h1>学生门户还没配置</h1>
+    <p>这个原型会把学校门户网页原样放进「门户」页签，登录仍然在学校官方页面完成。</p>
+    <div class="steps">
+      打开 <code>entry/src/main/ets/common/AppConfig.ets</code>，<br>
+      把 <code>PORTAL_URL</code> 改成学校门户地址，例如 <code>https://portal.example.edu.cn</code>，然后重新运行。
+    </div>
+    <div class="note">不需要在应用里保存学号密码，也不需要自己实现统一认证。</div>
+  </main>
+</body>
+</html>
