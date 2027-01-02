@@ -130,9 +130,6 @@ public class MainActivity extends Activity {
     private boolean onAuthPage = false;
     private boolean sawAuthPage = false;
     private boolean jwappWarmupStarted = false;
-    private boolean serviceWarmupStarted = false;
-    private WebView warmupWebView;
-    private long warmupLastStart = 0;
 
     private LinearLayout washRoot;
     private ScrollView washScroll;
@@ -170,9 +167,6 @@ public class MainActivity extends Activity {
     private static final String PORTAL_DESKTOP_UA =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
                     + "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
-    private static final String AUTH_MOBILE_UA =
-            "Mozilla/5.0 (Linux; Android 10; HarmonyOS; ALN-AL00; HMSCore 6.13.0.321) "
-                    + "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/114.0.5735.196 Mobile Safari/537.36";
     private static final String APPAS_HOME_URL = "https://appas.appcasb.njxzc.edu.cn/";
     private static final String APPAS_PREFIX = "https://appas.appcasb.njxzc.edu.cn/";
     private static final String APAAS_PREFIX = "https://apaas.njxzc.edu.cn/app/";
@@ -1097,10 +1091,10 @@ public class MainActivity extends Activity {
                 String mappedUrl = mapApaasToAppas(requestUrl);
                 String targetUrl = upgradeInsecureEhallUrl(
                         mappedUrl.isEmpty() ? requestUrl : mappedUrl);
-                // 与鸿蒙端一致：门户及其服务用桌面 UA（PC 模板），统一身份认证页用手机 UA（手机版登录卡片）。
-                String targetHost = Uri.parse(targetUrl).getHost();
-                String wantedUa = "authserver.njxzc.edu.cn".equals(targetHost)
-                        ? AUTH_MOBILE_UA : PORTAL_DESKTOP_UA;
+                // 门户页签统一使用桌面 UA（与鸿蒙端一致：整个门户按 PC 端定向，
+                // 认证页也用电脑版，UI 适配只靠注入的 CSS/适屏脚本）。
+                // 之前给认证页强套手机 UA 会把 CAS 会话建成“手机端”，jwapp 服务会以 403 拒绝提供服务。
+                String wantedUa = PORTAL_DESKTOP_UA;
                 boolean uaChanged = !wantedUa.equals(webView.getSettings().getUserAgentString());
                 if (uaChanged) {
                     webView.getSettings().setUserAgentString(wantedUa);
@@ -1136,12 +1130,10 @@ public class MainActivity extends Activity {
                         appasReady = false;
                         sawAuthPage = true;
                         jwappWarmupStarted = false;
-                        serviceWarmupStarted = false;
                     }
-                    // 兜底：认证页用手机 UA，其余用桌面 UA
-                    String wanted = onAuthPage ? AUTH_MOBILE_UA : PORTAL_DESKTOP_UA;
-                    if (!wanted.equals(webView.getSettings().getUserAgentString())) {
-                        webView.getSettings().setUserAgentString(wanted);
+                    // 整个门户页签（包括认证页）都用桌面 UA，兜底保持一致
+                    if (!PORTAL_DESKTOP_UA.equals(webView.getSettings().getUserAgentString())) {
+                        webView.getSettings().setUserAgentString(PORTAL_DESKTOP_UA);
                         webView.post(webView::reload);
                     }
                 }
@@ -1173,15 +1165,10 @@ public class MainActivity extends Activity {
                         if (jwappFitScript != null && !jwappFitScript.isEmpty()) {
                             webView.evaluateJavascript(jwappFitScript, null);
                         }
-                        // 与鸿蒙端一致：离开认证页后立即刷新考试数据。
-                        // 考试接口返回 403 时，用 iframe 预热（走刚登录的新票据）建立 jwapp SSO；
-                        // 没有这一步，/serviceShow 会返回空的 grantData，服务拿不到 gid。
-                        if (sawAuthPage) {
-                            sawAuthPage = false;
-                            // 安卓初始会话可能只有短的 _WEU，考试接口不报 403，走不到“403 才预热”。
-                            // 为与鸿蒙拥有完整 jwapp 会话一致，登录后无条件预热一次（新票据，SSO 才会成功）。
-                            injectJwappWarmup();
-                            startExamFetch(true);
+                        // 登录后（或工作台加载时）用原生 HTTP 预热 jwapp 会话，写入 _WEU；
+                        // 不经过 WebView、不跟随到 authserver，避免消耗/破坏 CAS 登录态。
+                        if (url != null && url.contains("/xsnew/index.html")) {
+                            warmupJwappNatively();
                         }
                     }
                     // 主动落盘 Cookie，避免切后台/被杀后登录态丢失导致点服务重新登录
@@ -2300,10 +2287,9 @@ public class MainActivity extends Activity {
                 boolean needsWarmup = "LOGIN_REQUIRED".equals(message)
                         || message.startsWith("HTTP 403");
                 if (allowWarmup && needsWarmup) {
-                    // 与鸿蒙端一致：jwapp 会话缺失（接口 403）时，在门户页注入隐藏 iframe 走统一认证
-                    // 建立 jwapp SSO；刚登录时票据是新的，这一步才能成功（旧票据会踢掉 ehall 会话）。
+                    // 仅在 jwapp 会话缺失（接口返回未登录/403）时预热；预热走原生 HTTP，不碰 CAS
                     runOnUiThread(() -> {
-                        injectJwappWarmup();
+                        warmupJwappNatively();
                         mainHandler.postDelayed(() -> startExamFetch(false), 6000);
                     });
                 } else {
@@ -2433,84 +2419,21 @@ public class MainActivity extends Activity {
         }).start();
     }
 
-    private void injectJwappPageWarmup() {
-        if (serviceWarmupStarted) {
-            return;
-        }
-        serviceWarmupStarted = true;
-        try {
-            String script = "(function(){try{"
-                    + "var id='__campus_jwapp_app_warmup';var old=document.getElementById(id);"
-                    + "if(old&&old.parentNode){old.parentNode.removeChild(old);}"
-                    + "window.__campusJwappAppWarm=false;"
-                    + "var f=document.createElement('iframe');f.id=id;f.style.display='none';"
-                    + "f.onload=function(){window.__campusJwappAppWarm=true;};"
-                    + "f.src='https://ehall.njxzc.edu.cn/jwapp/sys/studentWdksapApp/*default/index.do?campus_warmup='+Date.now();"
-                    + "(document.body||document.documentElement).appendChild(f);"
-                    + "setTimeout(function(){try{if(f.parentNode){f.parentNode.removeChild(f);}}catch(e){}},20000);"
-                    + "return 'ok';}catch(e){return 'err';}})()";
-            webViews[1].evaluateJavascript(script, null);
-            appendLog("inject jwapp page warmup");
-        } catch (Exception ignored) {
-        }
-    }
-
     private void injectJwappWarmup() {
         try {
-            long now = System.currentTimeMillis();
-            if (now - warmupLastStart < 6000L) {
-                return;
-            }
-            warmupLastStart = now;
-            if (warmupWebView == null) {
-                WebView warm = new WebView(this);
-                WebSettings settings = warm.getSettings();
-                settings.setJavaScriptEnabled(true);
-                settings.setDomStorageEnabled(true);
-                settings.setUserAgentString(AUTH_MOBILE_UA);
-                settings.setJavaScriptCanOpenWindowsAutomatically(true);
-                settings.setSupportMultipleWindows(false);
-                CookieManager.getInstance().setAcceptCookie(true);
-                CookieManager.getInstance().setAcceptThirdPartyCookies(warm, true);
-                warm.setAlpha(0f);
-                warm.setClickable(false);
-                warm.setFocusable(false);
-                warm.setWebViewClient(new WebViewClient() {
-                    @Override
-                    public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                        if (request == null || !request.isForMainFrame()) {
-                            return false;
-                        }
-                        String target = request.getUrl().toString();
-                        String host = Uri.parse(target).getHost();
-                        // 复刻鸿蒙 Per-host UA：认证服务器用手机 UA，ehall/jwapp 用桌面 UA
-                        String wanted = "authserver.njxzc.edu.cn".equals(host)
-                                ? AUTH_MOBILE_UA : PORTAL_DESKTOP_UA;
-                        if (!wanted.equals(view.getSettings().getUserAgentString())) {
-                            view.getSettings().setUserAgentString(wanted);
-                            view.loadUrl(target);
-                            return true;
-                        }
-                        return false;
-                    }
-
-                    @Override
-                    public void onPageFinished(WebView view, String url) {
-                        super.onPageFinished(view, url);
-                        appendLog("warmup page finish: " + url);
-                    }
-                });
-                ViewGroup parent = (ViewGroup) webViews[1].getParent();
-                if (parent != null) {
-                    parent.addView(warm, new FrameLayout.LayoutParams(1, 1));
-                }
-                warmupWebView = warm;
-            }
-            String service = "https://ehall.njxzc.edu.cn/jwapp/sys/studentWdksapApp/modules/wdksap/dqxnxq.do";
-            String start = "https://authserver.njxzc.edu.cn/authserver/login?service="
-                    + android.net.Uri.encode(service) + "&_t=" + System.currentTimeMillis();
-            appendLog("warmup start");
-            warmupWebView.loadUrl(start);
+            String script = "(function(){try{"
+                    + "var id='__android_jwapp_warmup';var old=document.getElementById(id);"
+                    + "if(old&&old.parentNode){old.parentNode.removeChild(old);}"
+                    + "var service='https://ehall.njxzc.edu.cn/jwapp/sys/studentWdksapApp/modules/wdksap/dqxnxq.do';"
+                    + "var f=document.createElement('iframe');f.id=id;f.style.display='none';"
+                    + "f.src='https://authserver.njxzc.edu.cn/authserver/login?service='+encodeURIComponent(service)+'&_t='+Date.now();"
+                    + "(document.body||document.documentElement).appendChild(f);"
+                    + "var g=document.createElement('iframe');g.style.display='none';"
+                    + "g.src='https://ehall.njxzc.edu.cn/jwapp/sys/studentWdksapApp/*default/index.do?campus_warmup='+Date.now();"
+                    + "(document.body||document.documentElement).appendChild(g);"
+                    + "setTimeout(function(){try{if(f.parentNode)f.parentNode.removeChild(f);if(g.parentNode)g.parentNode.removeChild(g);}catch(e){}},15000);"
+                    + "return 'ok';}catch(e){return 'err';}})()";
+            webViews[1].evaluateJavascript(script, null);
         } catch (Exception ignored) {
         }
     }
