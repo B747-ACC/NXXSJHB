@@ -4,6 +4,7 @@ import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlarmManager;
+import android.app.AlertDialog;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.ContentValues;
@@ -14,6 +15,8 @@ import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.os.Build;
@@ -22,7 +25,10 @@ import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.MediaStore;
+import android.text.TextUtils;
+import android.util.Log;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.CookieManager;
@@ -35,7 +41,9 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -46,6 +54,7 @@ import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -59,10 +68,12 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.TimeZone;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -71,6 +82,16 @@ public class MainActivity extends Activity {
     private static final String PORTAL_URL = "https://ehall.njxzc.edu.cn/";
     private static final String XSXK_URL = "http://xsxk.njxzc.edu.cn/xsxk/profile/index.html";
     private static final String LAUNDRY_URL = "https://h5.qiekj.com/#/pages/order/orderList/orderList";
+    private static final String LAUNDRY_LOGIN_URL = "https://h5.qiekj.com/login";
+    private static final String LAUNDRY_STORE_ID = "202008151143140000013977411588";
+    private static final String LAUNDRY_STORE_NAME = "洗135-晓庄学院";
+    private static final String PANGHUAI_ALIPAY_URI =
+            "alipays://platformapi/startapp?appId=2018072460764274";
+    private static final String BATH_LXT_ALIPAY_URI =
+            "alipays://platformapi/startapp?appId=2021002121631750&page=pages%2Fhome%2Findex";
+    private static final String PORTAL_NAME = "南京晓庄学院融合门户";
+    private static final long LOG_WINDOW_MS = 6L * 60L * 60L * 1000L;
+    private static final int MAX_LOG_CHARS = 400000;
 
     private static final String[] TAB_LABELS = {
             "日历", "门户", "选课", "洗涤", "官网", "我的"
@@ -79,9 +100,11 @@ public class MainActivity extends Activity {
     private static final String EXAM_API = "https://ehall.njxzc.edu.cn/jwapp/sys/studentWdksapApp";
     private static final String EHAIL_COOKIE_URL = "https://ehall.njxzc.edu.cn/jwapp/";
     private static final int REQ_STORAGE_QR = 3001;
+    private static final int REQ_EXPORT_LOG = 3003;
 
     private final WebView[] webViews = new WebView[TAB_LABELS.length];
     private final TextView[] tabViews = new TextView[TAB_LABELS.length];
+    private final View[] tabRoots = new View[TAB_LABELS.length];
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final StringBuilder consoleLog = new StringBuilder();
     private FrameLayout content;
@@ -92,13 +115,49 @@ public class MainActivity extends Activity {
     private int currentTab = 0;
     private boolean pendingQrSave = false;
     private String laundryFilterScript = "";
+    private String laundryClearScript = "";
     private String portalFitScript = "";
+    private String portalFrameFitScript = "";
     private String serviceFitScript = "";
     private String jwappFitScript = "";
     private String xsxkInitScript = "";
     private String xsxkPageScript = "";
     private String xsxkRestoreScript = "";
     private static final int REQ_NOTIFICATIONS = 3002;
+
+    private LinearLayout portalRoot;
+    private View portalFitButton;
+    private boolean onAuthPage = false;
+
+    private LinearLayout washRoot;
+    private ScrollView washScroll;
+    private View bathBody;
+    private View laundryBody;
+    private TextView bathToggle;
+    private TextView laundryToggle;
+    private TextView washTip;
+    private TextView machineSummary;
+    private TextView machineCurrentLine;
+    private LinearLayout machineBoardBody;
+    private TextView machineBoardToggle;
+    private LinearLayout machineTypeRow;
+    private LinearLayout machineAreaRow;
+    private LinearLayout machineListBox;
+    private boolean bathExpanded = true;
+    private boolean laundryExpanded = true;
+    private boolean machineBoardExpanded = false;
+    private boolean machineBoardLoading = false;
+    private String machineBoardError = "";
+    private JSONArray machineTypes = new JSONArray();
+    private String selectedMachineTypeId = "";
+    private String selectedMachineArea = "全部";
+    private JSONArray machineGroups = new JSONArray();
+
+    private File pendingLogFile;
+    private String pendingLogFileName = "";
+    private boolean deleteLogOnResume = false;
+    private boolean logExportInFlight = false;
+    private LaundryBridge laundryBridge;
 
     private static final String MOBILE_UA =
             "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 "
@@ -109,6 +168,28 @@ public class MainActivity extends Activity {
     private static final String APPAS_HOME_URL = "https://appas.appcasb.njxzc.edu.cn/";
     private static final String APPAS_PREFIX = "https://appas.appcasb.njxzc.edu.cn/";
     private static final String APAAS_PREFIX = "https://apaas.njxzc.edu.cn/app/";
+    private static final int MATCH = ViewGroup.LayoutParams.MATCH_PARENT;
+    private static final int WRAP = ViewGroup.LayoutParams.WRAP_CONTENT;
+    private static final long COOKIE_MAX_AGE_SECONDS = 7L * 24L * 60L * 60L;
+    private static final long SNAPSHOT_MAX_AGE_MS = 7L * 24L * 60L * 60L * 1000L;
+    private static final String[][] COOKIE_GROUPS = {
+            {"https://authserver.njxzc.edu.cn/", "/"},
+            {"https://authserver.njxzc.edu.cn/authserver/login", "/authserver"},
+            {"https://ehall.njxzc.edu.cn/", "/"},
+            {"https://ehall.njxzc.edu.cn/xsnew/index.html", "/xsnew"},
+            {"https://ehall.njxzc.edu.cn/jwapp/", "/jwapp"},
+            {"https://ehall.njxzc.edu.cn/jwapp/sys/studentWdksapApp/", "/jwapp/sys/studentWdksapApp"},
+            {"https://appas.appcasb.njxzc.edu.cn/", "/"},
+            {"http://xsxk.njxzc.edu.cn/", "/"},
+            {"http://xsxk.njxzc.edu.cn/xsxk", "/xsxk"}
+    };
+    private static final String REMEMBER_ME_SCRIPT =
+            "(function(){try{var boxes=document.querySelectorAll('#rememberMe');"
+                    + "for(var i=0;i<boxes.length;i++){boxes[i].checked=true;"
+                    + "var wrap=boxes[i].closest?boxes[i].closest('.rememberme-main'):null;"
+                    + "if(wrap){wrap.classList.remove('hide');wrap.style.display='flex';"
+                    + "wrap.style.alignItems='center';wrap.style.margin='6px 0 10px';"
+                    + "wrap.style.fontSize='13px';wrap.style.color='#555555';}}}catch(e){}})();";
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -128,12 +209,15 @@ public class MainActivity extends Activity {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIFICATIONS);
         }
         laundryFilterScript = readAsset("laundry_filter.js");
+        laundryClearScript = readAsset("laundry_clear_account.js");
         portalFitScript = readAsset("portal_fit.js");
+        portalFrameFitScript = readAsset("portal_frame_fit.js");
         serviceFitScript = readAsset("service_fit.js");
         jwappFitScript = readAsset("jwapp_fit.js");
         xsxkInitScript = readAsset("xsxk_init.js");
         xsxkPageScript = readAsset("xsxk_page.js");
         xsxkRestoreScript = readAsset("xsxk_restore.js");
+        restoreSessionCookieSnapshot();
 
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.rgb(245, 246, 248));
@@ -164,31 +248,44 @@ public class MainActivity extends Activity {
             TextView tab = new TextView(this);
             tab.setText(TAB_LABELS[i]);
             tab.setGravity(Gravity.CENTER);
-            tab.setTextSize(13);
-            tab.setPadding(6, 10, 6, 10);
-            tab.setOnClickListener(v -> selectTab(index));
+            tab.setTextSize(24);
+            tab.setAutoSizeTextTypeUniformWithConfiguration(20, 24, 1,
+                    android.util.TypedValue.COMPLEX_UNIT_SP);
+            tab.setPadding(2, 12, 2, 12);
+            tab.setOnClickListener(v -> onTabClicked(index));
             tabViews[i] = tab;
             navigation.addView(tab, new LinearLayout.LayoutParams(
                     0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         }
 
         for (int i = 0; i < TAB_LABELS.length; i++) {
-            WebView view = createWebView(i);
-            webViews[i] = view;
-            content.addView(view, new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-            view.setVisibility(i == 0 ? View.VISIBLE : View.GONE);
+            webViews[i] = createWebView(i);
         }
 
         portalErrorView = createPortalErrorView();
         portalErrorView.setVisibility(View.GONE);
-        content.addView(portalErrorView, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        portalRoot = buildPortalRoot();
+        washRoot = buildWashRoot();
+
+        for (int i = 0; i < TAB_LABELS.length; i++) {
+            View tabRoot;
+            if (i == 1) {
+                tabRoot = portalRoot;
+            } else if (i == 3) {
+                tabRoot = washRoot;
+            } else {
+                tabRoot = webViews[i];
+            }
+            tabRoots[i] = tabRoot;
+            content.addView(tabRoot, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            tabRoot.setVisibility(i == 0 ? View.VISIBLE : View.GONE);
+        }
 
         webViews[0].loadUrl("file:///android_asset/calendar.html");
         webViews[1].loadUrl(PORTAL_URL);
         webViews[2].loadUrl(XSXK_URL);
-        webViews[3].loadUrl("file:///android_asset/wash.html");
+        webViews[3].loadUrl(LAUNDRY_URL);
         webViews[4].loadUrl("file:///android_asset/official.html");
         webViews[5].loadUrl("file:///android_asset/my.html");
 
@@ -196,9 +293,759 @@ public class MainActivity extends Activity {
         selectTab(0);
     }
 
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    private GradientDrawable roundBg(int color, int radiusDp) {
+        GradientDrawable drawable = new GradientDrawable();
+        drawable.setColor(color);
+        drawable.setCornerRadius(dp(radiusDp));
+        return drawable;
+    }
+
+    private TextView textView(String text, int sizeSp, int color, boolean bold) {
+        TextView view = new TextView(this);
+        view.setText(text);
+        view.setTextSize(sizeSp);
+        view.setTextColor(color);
+        if (bold) {
+            view.setTypeface(null, Typeface.BOLD);
+        }
+        return view;
+    }
+
+    private TextView makePillButton(String text, int sizeSp) {
+        TextView view = textView(text, sizeSp, Color.rgb(11, 87, 208), false);
+        view.setGravity(Gravity.CENTER);
+        view.setPadding(dp(12), dp(7), dp(12), dp(7));
+        view.setBackground(roundBg(Color.rgb(237, 243, 255), 10));
+        view.setClickable(true);
+        return view;
+    }
+
+    private TextView makeActionButton(String text, int bgColor, int fgColor,
+                                      int heightDp, int radiusDp, Runnable onClick) {
+        TextView view = textView(text, 14, fgColor, true);
+        view.setGravity(Gravity.CENTER);
+        view.setBackground(roundBg(bgColor, radiusDp));
+        view.setClickable(true);
+        view.setOnClickListener(v -> onClick.run());
+        return view;
+    }
+
+    private View spacer(int heightDp) {
+        View view = new View(this);
+        view.setLayoutParams(new LinearLayout.LayoutParams(1, dp(heightDp)));
+        return view;
+    }
+
+    private LinearLayout.LayoutParams lpm(int width, int height,
+                                         int leftDp, int topDp, int rightDp, int bottomDp) {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(width, height);
+        params.setMargins(dp(leftDp), dp(topDp), dp(rightDp), dp(bottomDp));
+        return params;
+    }
+
+    private LinearLayout.LayoutParams centeredParams(int topDp, int bottomDp) {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(MATCH, WRAP);
+        params.setMargins(0, dp(topDp), 0, dp(bottomDp));
+        return params;
+    }
+
+    // ---------------- 门户页签 ----------------
+
+    private LinearLayout buildPortalRoot() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(Color.rgb(245, 246, 248));
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setBackgroundColor(Color.WHITE);
+        header.setPadding(dp(16), dp(10), dp(12), dp(10));
+        root.addView(header, new LinearLayout.LayoutParams(MATCH, WRAP));
+
+        TextView title = textView(PORTAL_NAME, 17, Color.rgb(31, 41, 55), true);
+        title.setMaxLines(1);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        header.addView(title, new LinearLayout.LayoutParams(0, WRAP, 1f));
+
+        TextView fit = makePillButton("适屏", 13);
+        fit.setOnClickListener(v -> fitPortalToScreen());
+        header.addView(fit);
+        portalFitButton = fit;
+
+        TextView refresh = makePillButton("刷新", 13);
+        refresh.setOnClickListener(v -> {
+            try {
+                webViews[1].reload();
+            } catch (Exception ignored) {
+            }
+        });
+        header.addView(refresh, lpm(WRAP, WRAP, 8, 0, 0, 0));
+
+        FrameLayout frame = new FrameLayout(this);
+        root.addView(frame, new LinearLayout.LayoutParams(MATCH, 0, 1f));
+        frame.addView(webViews[1], new FrameLayout.LayoutParams(MATCH, MATCH));
+        frame.addView(portalErrorView, new FrameLayout.LayoutParams(MATCH, MATCH));
+        return root;
+    }
+
+    private void updatePortalHeader() {
+        if (portalFitButton != null) {
+            portalFitButton.setVisibility(onAuthPage ? View.GONE : View.VISIBLE);
+        }
+    }
+
+    private void fitPortalToScreen() {
+        if (onAuthPage) {
+            return;
+        }
+        evalIn(1, portalFitScript);
+        evalIn(1, portalFrameFitScript);
+        evalIn(1, serviceFitScript);
+        evalIn(1, jwappFitScript);
+    }
+
+    private void evalIn(int index, String script) {
+        if (script == null || script.isEmpty()) {
+            return;
+        }
+        try {
+            webViews[index].evaluateJavascript(script, null);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void scrollPortalToTop() {
+        evalIn(1, "(function(){try{window.scrollTo(0,0);}catch(e){}try{"
+                + "var f=document.querySelector('iframe');if(!f){return;}"
+                + "try{f.contentWindow.scrollTo(0,0);}catch(e){}"
+                + "var d=f.contentDocument;var nodes=d.querySelectorAll('.__panel,.__view,.con-scroll,.content__wrapper,.home');"
+                + "for(var i=0;i<nodes.length;i++){nodes[i].scrollTop=0;}}catch(e){}})();");
+    }
+
+    private void resetPortalTab() {
+        pendingServiceUrl = "";
+        try {
+            String currentUrl = webViews[1].getUrl();
+            if (currentUrl != null && currentUrl.contains("/xsnew/index.html")) {
+                String hash = "";
+                int hashIndex = currentUrl.indexOf('#');
+                if (hashIndex >= 0) {
+                    hash = currentUrl.substring(hashIndex);
+                }
+                boolean isHome = hash.isEmpty() || hash.equals("#/") || hash.equals("#/work")
+                        || hash.startsWith("#/work?");
+                if (isHome) {
+                    scrollPortalToTop();
+                } else {
+                    evalIn(1, "location.hash='#/';");
+                    mainHandler.postDelayed(this::scrollPortalToTop, 400);
+                }
+            } else {
+                webViews[1].loadUrl(PORTAL_URL);
+            }
+        } catch (Exception error) {
+            try {
+                webViews[1].loadUrl(PORTAL_URL);
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    // ---------------- 洗涤页签 ----------------
+
+    private LinearLayout buildSectionHeader(String iconText, String title, String subtitle) {
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(dp(14), dp(11), dp(12), dp(11));
+        header.setBackground(roundBg(Color.WHITE, 14));
+        header.setClickable(true);
+
+        TextView icon = textView(iconText, 22, Color.rgb(17, 24, 39), false);
+        icon.setGravity(Gravity.CENTER);
+        icon.setBackground(roundBg(Color.rgb(234, 242, 255), 11));
+        header.addView(icon, new LinearLayout.LayoutParams(dp(40), dp(40)));
+
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        texts.setPadding(dp(11), 0, 0, 0);
+        texts.addView(textView(title, 17, Color.rgb(17, 24, 39), true));
+        texts.addView(textView(subtitle, 12, Color.rgb(107, 114, 128), false),
+                lpm(WRAP, WRAP, 0, 2, 0, 0));
+        header.addView(texts, new LinearLayout.LayoutParams(0, WRAP, 1f));
+
+        TextView toggle = makePillButton("收起", 12);
+        toggle.setPadding(dp(10), dp(6), dp(10), dp(6));
+        header.addView(toggle);
+        header.setTag(toggle);
+        return header;
+    }
+
+    private LinearLayout buildWashRoot() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(Color.rgb(245, 246, 248));
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.VERTICAL);
+        header.setBackgroundColor(Color.WHITE);
+        header.setPadding(dp(16), dp(12), dp(16), dp(10));
+        root.addView(header, new LinearLayout.LayoutParams(MATCH, WRAP));
+        header.addView(textView("洗涤", 20, Color.rgb(31, 41, 55), true));
+        header.addView(textView("洗澡与洗衣", 12, Color.rgb(107, 114, 128), false),
+                lpm(WRAP, WRAP, 0, 2, 0, 0));
+
+        washScroll = new ScrollView(this);
+        root.addView(washScroll, new LinearLayout.LayoutParams(MATCH, 0, 1f));
+
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(dp(12), dp(10), dp(12), dp(24));
+        washScroll.addView(body, new ScrollView.LayoutParams(MATCH, WRAP));
+
+        washTip = textView("", 12, Color.rgb(180, 83, 9), false);
+        washTip.setBackgroundColor(Color.rgb(255, 247, 230));
+        washTip.setPadding(dp(16), dp(8), dp(16), dp(8));
+        washTip.setVisibility(View.GONE);
+        body.addView(washTip, new LinearLayout.LayoutParams(MATCH, WRAP));
+
+        // 洗澡
+        LinearLayout bathHeader = buildSectionHeader("🚿", "洗澡", "乐校通 · 支付宝小程序");
+        bathToggle = (TextView) bathHeader.getTag();
+        bathHeader.setOnClickListener(v -> {
+            bathExpanded = !bathExpanded;
+            bathBody.setVisibility(bathExpanded ? View.VISIBLE : View.GONE);
+            bathToggle.setText(bathExpanded ? "收起" : "展开");
+        });
+        body.addView(bathHeader, new LinearLayout.LayoutParams(MATCH, WRAP));
+
+        LinearLayout bathContent = new LinearLayout(this);
+        bathContent.setOrientation(LinearLayout.VERTICAL);
+        bathContent.setPadding(0, dp(10), 0, 0);
+        bathBody = bathContent;
+        body.addView(bathBody, new LinearLayout.LayoutParams(MATCH, WRAP));
+
+        LinearLayout bathTipCard = new LinearLayout(this);
+        bathTipCard.setOrientation(LinearLayout.HORIZONTAL);
+        bathTipCard.setPadding(dp(16), dp(16), dp(16), dp(16));
+        bathTipCard.setBackground(roundBg(Color.WHITE, 18));
+        TextView info = textView("i", 14, Color.rgb(11, 87, 208), true);
+        info.setGravity(Gravity.CENTER);
+        info.setBackground(roundBg(Color.rgb(227, 238, 255), 13));
+        LinearLayout.LayoutParams infoLp = new LinearLayout.LayoutParams(dp(26), dp(26));
+        infoLp.topMargin = dp(1);
+        infoLp.rightMargin = dp(12);
+        bathTipCard.addView(info, infoLp);
+        TextView bathTipText = textView(
+                "因乐校通没有可嵌入的公开 H5，所以无法从本应用直接获取详情信息。"
+                        + "若需要乐校通服务请点击“一键打开官方入口”进入小程序。"
+                        + "因乐校通微信拒绝提供端口，故本应用不提供对应跳转。",
+                14, Color.rgb(75, 85, 99), false);
+        bathTipText.setLineSpacing(dp(6), 1f);
+        bathTipCard.addView(bathTipText, new LinearLayout.LayoutParams(0, WRAP, 1f));
+        bathContent.addView(bathTipCard, new LinearLayout.LayoutParams(MATCH, WRAP));
+        bathContent.addView(spacer(10));
+
+        LinearLayout bathEntry = new LinearLayout(this);
+        bathEntry.setOrientation(LinearLayout.VERTICAL);
+        bathEntry.setPadding(dp(18), dp(18), dp(18), dp(18));
+        bathEntry.setBackground(roundBg(Color.WHITE, 20));
+        LinearLayout entryHead = new LinearLayout(this);
+        entryHead.setOrientation(LinearLayout.HORIZONTAL);
+        entryHead.setGravity(Gravity.CENTER_VERTICAL);
+        TextView bathIcon = textView("🚿", 22, Color.rgb(17, 24, 39), false);
+        bathIcon.setGravity(Gravity.CENTER);
+        bathIcon.setBackground(roundBg(Color.rgb(232, 241, 255), 15));
+        entryHead.addView(bathIcon, new LinearLayout.LayoutParams(dp(46), dp(46)));
+        LinearLayout entryTexts = new LinearLayout(this);
+        entryTexts.setOrientation(LinearLayout.VERTICAL);
+        entryTexts.setPadding(dp(12), 0, 0, 0);
+        entryTexts.addView(textView("一键打开官方入口", 17, Color.rgb(17, 24, 39), true));
+        entryTexts.addView(textView("支付宝小程序，一键直达", 12, Color.rgb(107, 114, 128), false),
+                lpm(WRAP, WRAP, 0, 3, 0, 0));
+        entryHead.addView(entryTexts, new LinearLayout.LayoutParams(0, WRAP, 1f));
+        bathEntry.addView(entryHead, new LinearLayout.LayoutParams(MATCH, WRAP));
+        TextView bathDesc = textView(
+                "登录、选设备、开阀和支付都由官方完成，本应用不读取账号、不代填、不代付。",
+                13, Color.rgb(107, 114, 128), false);
+        bathDesc.setLineSpacing(dp(5), 1f);
+        bathEntry.addView(bathDesc, lpm(MATCH, WRAP, 0, 14, 0, 0));
+        TextView bathButton = makeActionButton("打开乐校通（支付宝）", Color.rgb(11, 87, 208),
+                Color.WHITE, 48, 24, () -> openWashMiniProgram(BATH_LXT_ALIPAY_URI, "乐校通"));
+        bathEntry.addView(bathButton, lpm(MATCH, dp(48), 0, 14, 0, 0));
+        bathContent.addView(bathEntry, new LinearLayout.LayoutParams(MATCH, WRAP));
+        body.addView(spacer(10));
+
+        // 洗衣
+        LinearLayout laundryHeader = buildSectionHeader("🧺", "洗衣", "胖乖生活 · 订单与空闲机位");
+        laundryToggle = (TextView) laundryHeader.getTag();
+        laundryHeader.setOnClickListener(v -> {
+            laundryExpanded = !laundryExpanded;
+            laundryBody.setVisibility(laundryExpanded ? View.VISIBLE : View.GONE);
+            laundryToggle.setText(laundryExpanded ? "收起" : "展开");
+        });
+        body.addView(laundryHeader, new LinearLayout.LayoutParams(MATCH, WRAP));
+
+        LinearLayout laundryContent = new LinearLayout(this);
+        laundryContent.setOrientation(LinearLayout.VERTICAL);
+        laundryContent.setPadding(0, dp(10), 0, 0);
+        laundryBody = laundryContent;
+        body.addView(laundryBody, new LinearLayout.LayoutParams(MATCH, WRAP));
+
+        TextView miniButton = makeActionButton("打开胖乖生活官方小程序", Color.rgb(11, 87, 208),
+                Color.WHITE, 42, 10, () -> openWashMiniProgram(PANGHUAI_ALIPAY_URI, "胖乖生活"));
+        laundryContent.addView(miniButton, new LinearLayout.LayoutParams(MATCH, dp(42)));
+        laundryContent.addView(spacer(10));
+
+        // 各区域空闲机位
+        LinearLayout board = new LinearLayout(this);
+        board.setOrientation(LinearLayout.VERTICAL);
+        board.setBackground(roundBg(Color.WHITE, 14));
+        LinearLayout boardHead = new LinearLayout(this);
+        boardHead.setOrientation(LinearLayout.HORIZONTAL);
+        boardHead.setGravity(Gravity.CENTER_VERTICAL);
+        boardHead.setPadding(dp(16), dp(10), dp(12), dp(10));
+        LinearLayout boardTitleBox = new LinearLayout(this);
+        boardTitleBox.setOrientation(LinearLayout.VERTICAL);
+        boardTitleBox.addView(textView("各区域空闲机位", 15, Color.rgb(31, 41, 55), true));
+        machineSummary = textView(LAUNDRY_STORE_NAME + " · 按 A/B/C/D/E 区查看空闲机位",
+                12, Color.rgb(107, 114, 128), false);
+        machineSummary.setMaxLines(1);
+        machineSummary.setEllipsize(TextUtils.TruncateAt.END);
+        boardTitleBox.addView(machineSummary, lpm(WRAP, WRAP, 0, 2, 0, 0));
+        boardHead.addView(boardTitleBox, new LinearLayout.LayoutParams(0, WRAP, 1f));
+        machineBoardToggle = makePillButton("展开", 12);
+        machineBoardToggle.setPadding(dp(12), dp(5), dp(12), dp(5));
+        machineBoardToggle.setOnClickListener(v -> toggleMachineBoard());
+        boardHead.addView(machineBoardToggle);
+        board.addView(boardHead, new LinearLayout.LayoutParams(MATCH, WRAP));
+
+        machineBoardBody = new LinearLayout(this);
+        machineBoardBody.setOrientation(LinearLayout.VERTICAL);
+        machineBoardBody.setVisibility(View.GONE);
+        board.addView(machineBoardBody, new LinearLayout.LayoutParams(MATCH, WRAP));
+        laundryContent.addView(board, new LinearLayout.LayoutParams(MATCH, WRAP));
+        laundryContent.addView(spacer(10));
+
+        LinearLayout nowHead = new LinearLayout(this);
+        nowHead.setBackgroundColor(Color.WHITE);
+        nowHead.setPadding(dp(16), dp(10), dp(16), dp(8));
+        nowHead.addView(textView("正在进行", 15, Color.rgb(31, 41, 55), true));
+        laundryContent.addView(nowHead, new LinearLayout.LayoutParams(MATCH, WRAP));
+
+        laundryContent.addView(webViews[3], new LinearLayout.LayoutParams(MATCH, dp(540)));
+        laundryContent.addView(spacer(10));
+
+        TextView changeButton = makeActionButton("更换胖乖账号", Color.rgb(237, 243, 255),
+                Color.rgb(11, 87, 208), 36, 10, this::confirmChangeLaundryAccount);
+        laundryContent.addView(changeButton, new LinearLayout.LayoutParams(MATCH, dp(36)));
+
+        return root;
+    }
+
+    private void openWashMiniProgram(String uri, String appName) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(uri)));
+            setWashTip("");
+        } catch (Exception error) {
+            setWashTip("未能打开" + appName + "，请确认已安装支付宝，或在支付宝里搜索“"
+                    + appName + "”小程序。");
+        }
+    }
+
+    private void setWashTip(String text) {
+        if (washTip == null) {
+            return;
+        }
+        if (text == null || text.isEmpty()) {
+            washTip.setVisibility(View.GONE);
+        } else {
+            washTip.setText(text);
+            washTip.setVisibility(View.VISIBLE);
+        }
+    }
+
+    private void resetWashTab() {
+        if (washScroll != null) {
+            washScroll.scrollTo(0, 0);
+        }
+        setWashTip("");
+        try {
+            webViews[3].loadUrl(LAUNDRY_URL);
+        } catch (Exception ignored) {
+        }
+        if (machineBoardExpanded) {
+            loadMachineBoard(true);
+        }
+    }
+
+    private void confirmChangeLaundryAccount() {
+        new AlertDialog.Builder(this)
+                .setTitle("更换胖乖账号")
+                .setMessage("将退出当前账号并打开胖乖登录页，订单数据不会删除。")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("更换账号", (dialog, which) -> clearLaundryAccountAndLogin())
+                .show();
+    }
+
+    private void clearLaundryAccountAndLogin() {
+        setWashTip("");
+        if (laundryBridge != null) {
+            laundryBridge.cancelAll();
+        }
+        try {
+            if (laundryClearScript != null && !laundryClearScript.isEmpty()) {
+                webViews[3].evaluateJavascript(laundryClearScript, value -> {
+                    try {
+                        webViews[3].clearHistory();
+                    } catch (Exception ignored) {
+                    }
+                    webViews[3].loadUrl(LAUNDRY_LOGIN_URL);
+                });
+            } else {
+                webViews[3].clearHistory();
+                webViews[3].loadUrl(LAUNDRY_LOGIN_URL);
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void toggleMachineBoard() {
+        machineBoardExpanded = !machineBoardExpanded;
+        machineBoardBody.setVisibility(machineBoardExpanded ? View.VISIBLE : View.GONE);
+        machineBoardToggle.setText(machineBoardExpanded ? "收起" : "展开");
+        if (machineBoardExpanded) {
+            loadMachineBoard(true);
+        }
+    }
+
+    private JSONObject selectedMachineType() {
+        for (int i = 0; i < machineTypes.length(); i++) {
+            JSONObject type = machineTypes.optJSONObject(i);
+            if (type != null && selectedMachineTypeId.equals(type.optString("id", ""))) {
+                return type;
+            }
+        }
+        return null;
+    }
+
+    private String machineSummary() {
+        if (machineTypes.length() == 0) {
+            return LAUNDRY_STORE_NAME + " · 按 A/B/C/D/E 区查看空闲机位";
+        }
+        List<String> parts = new ArrayList<>();
+        for (int i = 0; i < machineTypes.length(); i++) {
+            JSONObject type = machineTypes.optJSONObject(i);
+            if (type != null) {
+                parts.add(type.optString("name", "") + " " + type.optInt("idle", 0) + "台");
+            }
+        }
+        return LAUNDRY_STORE_NAME + " · " + TextUtils.join(" · ", parts);
+    }
+
+    private void ensureSelectedMachineArea() {
+        if ("全部".equals(selectedMachineArea)) {
+            return;
+        }
+        for (int i = 0; i < machineGroups.length(); i++) {
+            JSONObject group = machineGroups.optJSONObject(i);
+            if (group != null && selectedMachineArea.equals(group.optString("area", ""))) {
+                return;
+            }
+        }
+        selectedMachineArea = "全部";
+    }
+
+    private void loadMachineBoard(boolean refreshTypes) {
+        if (machineBoardLoading) {
+            return;
+        }
+        machineBoardLoading = true;
+        machineBoardError = "";
+        renderMachineBoard();
+        final boolean refresh = refreshTypes || machineTypes.length() == 0;
+        new Thread(() -> {
+            try {
+                final JSONArray types = refresh ? fetchMachineTypes() : machineTypes;
+                String selected = selectedMachineTypeId;
+                boolean exists = false;
+                for (int i = 0; i < types.length(); i++) {
+                    JSONObject type = types.optJSONObject(i);
+                    if (type != null && selected.equals(type.optString("id", ""))) {
+                        exists = true;
+                        break;
+                    }
+                }
+                if (!exists && types.length() > 0) {
+                    JSONObject first = types.optJSONObject(0);
+                    selected = first == null ? "" : first.optString("id", "");
+                }
+                final String selectedId = selected;
+                final JSONArray groups = selectedId.isEmpty()
+                        ? new JSONArray()
+                        : fetchMachinesForType(LAUNDRY_STORE_ID, selectedId);
+                runOnUiThread(() -> {
+                    machineTypes = types;
+                    selectedMachineTypeId = selectedId;
+                    machineGroups = groups;
+                    machineBoardLoading = false;
+                    machineBoardError = "";
+                    ensureSelectedMachineArea();
+                    renderMachineBoard();
+                });
+            } catch (Exception error) {
+                runOnUiThread(() -> {
+                    machineBoardLoading = false;
+                    machineBoardError = "机器状态加载失败，请检查网络后重试。";
+                    machineGroups = new JSONArray();
+                    renderMachineBoard();
+                });
+            }
+        }).start();
+    }
+
+    private void selectMachineType(String typeId) {
+        if (machineBoardLoading || typeId == null || typeId.equals(selectedMachineTypeId)) {
+            return;
+        }
+        selectedMachineTypeId = typeId;
+        selectedMachineArea = "全部";
+        machineBoardLoading = true;
+        machineBoardError = "";
+        renderMachineBoard();
+        new Thread(() -> {
+            try {
+                final JSONArray groups = fetchMachinesForType(LAUNDRY_STORE_ID, typeId);
+                runOnUiThread(() -> {
+                    machineGroups = groups;
+                    machineBoardLoading = false;
+                    ensureSelectedMachineArea();
+                    renderMachineBoard();
+                });
+            } catch (Exception error) {
+                runOnUiThread(() -> {
+                    machineBoardLoading = false;
+                    machineBoardError = "机器状态加载失败，请检查网络后重试。";
+                    machineGroups = new JSONArray();
+                    renderMachineBoard();
+                });
+            }
+        }).start();
+    }
+
+    private void allowParentScrollAtEdges(View child) {
+        final float[] lastY = {0f};
+        child.setOnTouchListener((view, event) -> {
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    lastY[0] = event.getY();
+                    if (view.getParent() != null) {
+                        view.getParent().requestDisallowInterceptTouchEvent(true);
+                    }
+                    break;
+                case MotionEvent.ACTION_MOVE: {
+                    float dy = event.getY() - lastY[0];
+                    lastY[0] = event.getY();
+                    boolean atTop = !view.canScrollVertically(-1);
+                    boolean atBottom = !view.canScrollVertically(1);
+                    boolean pullingDown = dy > 0;
+                    if (view.getParent() != null) {
+                        view.getParent().requestDisallowInterceptTouchEvent(
+                                !((pullingDown && atTop) || (!pullingDown && atBottom)));
+                    }
+                    break;
+                }
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    if (view.getParent() != null) {
+                        view.getParent().requestDisallowInterceptTouchEvent(false);
+                    }
+                    break;
+                default:
+                    break;
+            }
+            return false;
+        });
+    }
+
+    private void renderMachineBoard() {
+        if (machineBoardBody == null) {
+            return;
+        }
+        machineBoardBody.removeAllViews();
+        machineSummary.setText(machineSummary());
+        if (machineBoardLoading) {
+            TextView loading = textView("正在读取机位...", 12, Color.rgb(107, 114, 128), false);
+            loading.setGravity(Gravity.CENTER);
+            machineBoardBody.addView(loading, centeredParams(16, 16));
+            return;
+        }
+        if (!machineBoardError.isEmpty()) {
+            LinearLayout box = new LinearLayout(this);
+            box.setOrientation(LinearLayout.VERTICAL);
+            box.setGravity(Gravity.CENTER_HORIZONTAL);
+            box.setPadding(dp(16), dp(16), dp(16), dp(16));
+            box.addView(textView(machineBoardError, 12, Color.rgb(180, 83, 9), false));
+            TextView retry = makePillButton("重试", 12);
+            retry.setOnClickListener(v -> loadMachineBoard(true));
+            box.addView(retry, lpm(WRAP, WRAP, 0, 8, 0, 0));
+            machineBoardBody.addView(box, new LinearLayout.LayoutParams(MATCH, WRAP));
+            return;
+        }
+        if (machineTypes.length() == 0) {
+            TextView empty = textView("当前没有可用的机型", 12, Color.rgb(107, 114, 128), false);
+            empty.setGravity(Gravity.CENTER);
+            machineBoardBody.addView(empty, centeredParams(16, 16));
+            return;
+        }
+
+        HorizontalScrollView typeScroll = new HorizontalScrollView(this);
+        typeScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout typeRow = new LinearLayout(this);
+        typeRow.setOrientation(LinearLayout.HORIZONTAL);
+        typeRow.setPadding(dp(16), dp(8), dp(16), dp(8));
+        for (int i = 0; i < machineTypes.length(); i++) {
+            final JSONObject type = machineTypes.optJSONObject(i);
+            if (type == null) {
+                continue;
+            }
+            final String typeId = type.optString("id", "");
+            boolean selected = typeId.equals(selectedMachineTypeId);
+            LinearLayout chip = new LinearLayout(this);
+            chip.setOrientation(LinearLayout.VERTICAL);
+            chip.setGravity(Gravity.CENTER);
+            chip.setPadding(dp(12), dp(6), dp(12), dp(6));
+            chip.setBackground(roundBg(selected ? Color.rgb(11, 87, 208)
+                    : Color.rgb(242, 244, 247), 8));
+            chip.setClickable(true);
+            chip.addView(textView(type.optString("name", ""), 13,
+                    selected ? Color.WHITE : Color.rgb(31, 41, 55), true));
+            chip.addView(textView("空闲" + type.optInt("idle", 0) + " · 使用中"
+                            + type.optInt("working", 0), 10,
+                    selected ? Color.rgb(232, 240, 255) : Color.rgb(107, 114, 128), false));
+            chip.setOnClickListener(v -> selectMachineType(typeId));
+            typeRow.addView(chip, lpm(WRAP, WRAP, 0, 0, 8, 0));
+        }
+        typeScroll.addView(typeRow);
+        machineBoardBody.addView(typeScroll, new LinearLayout.LayoutParams(MATCH, WRAP));
+
+        JSONObject selectedType = selectedMachineType();
+        String typeName = selectedType == null ? "" : selectedType.optString("name", "");
+        int idle = selectedType == null ? 0 : selectedType.optInt("idle", 0);
+        int working = selectedType == null ? 0 : selectedType.optInt("working", 0);
+        machineCurrentLine = textView("当前类型：" + typeName + "　空闲 " + idle
+                + " 台 · 使用中 " + working + " 台", 12, Color.rgb(75, 85, 99), false);
+        machineBoardBody.addView(machineCurrentLine, lpm(MATCH, WRAP, 16, 0, 16, 6));
+
+        HorizontalScrollView areaScroll = new HorizontalScrollView(this);
+        areaScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout areaRow = new LinearLayout(this);
+        areaRow.setOrientation(LinearLayout.HORIZONTAL);
+        areaRow.setGravity(Gravity.CENTER_VERTICAL);
+        areaRow.setPadding(dp(16), 0, dp(16), dp(8));
+        TextView areaLabel = textView("按区：", 12, Color.rgb(107, 114, 128), false);
+        areaLabel.setPadding(0, dp(5), dp(4), dp(5));
+        areaRow.addView(areaLabel);
+        List<String> areas = new ArrayList<>();
+        areas.add("全部");
+        for (int i = 0; i < machineGroups.length(); i++) {
+            JSONObject group = machineGroups.optJSONObject(i);
+            if (group != null) {
+                areas.add(group.optString("area", ""));
+            }
+        }
+        for (String area : areas) {
+            final String areaName = area;
+            boolean selected = areaName.equals(selectedMachineArea);
+            TextView chip = textView(areaName, 12,
+                    selected ? Color.rgb(11, 87, 208) : Color.rgb(75, 85, 99), false);
+            chip.setPadding(dp(10), dp(5), dp(10), dp(5));
+            chip.setBackground(roundBg(selected ? Color.rgb(237, 243, 255)
+                    : Color.rgb(242, 244, 247), 12));
+            chip.setClickable(true);
+            chip.setOnClickListener(v -> {
+                selectedMachineArea = areaName;
+                renderMachineBoard();
+            });
+            areaRow.addView(chip, lpm(WRAP, WRAP, 0, 0, 6, 0));
+        }
+        areaScroll.addView(areaRow);
+        machineBoardBody.addView(areaScroll, new LinearLayout.LayoutParams(MATCH, WRAP));
+
+        List<JSONObject> visible = new ArrayList<>();
+        for (int i = 0; i < machineGroups.length(); i++) {
+            JSONObject group = machineGroups.optJSONObject(i);
+            if (group == null) {
+                continue;
+            }
+            if ("全部".equals(selectedMachineArea)
+                    || selectedMachineArea.equals(group.optString("area", ""))) {
+                visible.add(group);
+            }
+        }
+        if (visible.isEmpty()) {
+            String text = "全部".equals(selectedMachineArea) ? "当前没有空闲机器" : "当前区域没有空闲机器";
+            machineBoardBody.addView(textView(text, 12, Color.rgb(107, 114, 128), false),
+                    lpm(MATCH, WRAP, 16, 12, 16, 12));
+        } else {
+            ScrollView listScroll = new ScrollView(this);
+            allowParentScrollAtEdges(listScroll);
+            LinearLayout list = new LinearLayout(this);
+            list.setOrientation(LinearLayout.VERTICAL);
+            list.setPadding(dp(16), 0, dp(16), 0);
+            for (JSONObject group : visible) {
+                JSONArray machines = group.optJSONArray("machines");
+                LinearLayout areaBox = new LinearLayout(this);
+                areaBox.setOrientation(LinearLayout.VERTICAL);
+                LinearLayout areaHead = new LinearLayout(this);
+                areaHead.setOrientation(LinearLayout.HORIZONTAL);
+                areaHead.addView(textView(group.optString("area", ""), 13,
+                        Color.rgb(31, 41, 55), true), new LinearLayout.LayoutParams(0, WRAP, 1f));
+                areaHead.addView(textView((machines == null ? 0 : machines.length()) + " 台空闲",
+                        11, Color.rgb(22, 163, 74), false));
+                areaBox.addView(areaHead, new LinearLayout.LayoutParams(MATCH, WRAP));
+                if (machines != null) {
+                    for (int j = 0; j < machines.length(); j++) {
+                        JSONObject machine = machines.optJSONObject(j);
+                        if (machine == null) {
+                            continue;
+                        }
+                        LinearLayout row = new LinearLayout(this);
+                        row.setOrientation(LinearLayout.HORIZONTAL);
+                        row.setPadding(0, dp(4), 0, dp(4));
+                        row.addView(textView(machine.optString("name", ""), 12,
+                                Color.rgb(55, 65, 81), false), new LinearLayout.LayoutParams(0, WRAP, 1f));
+                        row.addView(textView("空闲", 11, Color.rgb(22, 163, 74), false));
+                        areaBox.addView(row, new LinearLayout.LayoutParams(MATCH, WRAP));
+                    }
+                }
+                list.addView(areaBox, lpm(MATCH, WRAP, 0, 0, 0, 10));
+            }
+            listScroll.addView(list);
+            machineBoardBody.addView(listScroll, new LinearLayout.LayoutParams(MATCH, dp(230)));
+        }
+
+        LinearLayout foot = new LinearLayout(this);
+        foot.setOrientation(LinearLayout.HORIZONTAL);
+        foot.setGravity(Gravity.CENTER_VERTICAL);
+        foot.setPadding(dp(16), dp(6), dp(16), dp(10));
+        foot.addView(textView("仅列出空闲机位；使用中机器不逐台显示，逐台状态请到官方小程序门店详情查看。",
+                11, Color.rgb(156, 163, 175), false), new LinearLayout.LayoutParams(0, WRAP, 1f));
+        TextView refresh = makePillButton("刷新", 11);
+        refresh.setPadding(dp(10), dp(5), dp(10), dp(5));
+        refresh.setOnClickListener(v -> loadMachineBoard(true));
+        foot.addView(refresh, lpm(WRAP, WRAP, 8, 0, 0, 0));
+        machineBoardBody.addView(foot, new LinearLayout.LayoutParams(MATCH, WRAP));
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     private WebView createWebView(int index) {
-        WebView view = new WebView(this);
+        WebView view = new NestedScrollWebView(this);
         view.setBackgroundColor(Color.WHITE);
         WebSettings settings = view.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -211,6 +1058,8 @@ public class MainActivity extends Activity {
         settings.setLoadWithOverviewMode(true);
         settings.setUseWideViewPort(true);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+        settings.setSupportMultipleWindows(index == 1);
+        settings.setJavaScriptCanOpenWindowsAutomatically(index == 1);
         settings.setUserAgentString(index == 1 ? PORTAL_DESKTOP_UA : MOBILE_UA);
 
         CookieManager cookies = CookieManager.getInstance();
@@ -224,7 +1073,8 @@ public class MainActivity extends Activity {
             view.addJavascriptInterface(new XsxkBridge(), "campusXsxk");
         }
         if (index == 3) {
-            view.addJavascriptInterface(new LaundryBridge(), "campusLaundry");
+            laundryBridge = new LaundryBridge();
+            view.addJavascriptInterface(laundryBridge, "campusLaundry");
         }
         view.setWebViewClient(new WebViewClient() {
             @Override
@@ -234,16 +1084,28 @@ public class MainActivity extends Activity {
                     return false;
                 }
                 String requestUrl = request.getUrl().toString();
+                Log.i("NXXSJHB", "portal nav: " + requestUrl + " appasReady=" + appasReady
+                        + " pending=" + pendingServiceUrl);
                 String mappedUrl = mapApaasToAppas(requestUrl);
                 String targetUrl = upgradeInsecureEhallUrl(
                         mappedUrl.isEmpty() ? requestUrl : mappedUrl);
+                // 在请求发出前按目标 host 设置 UA：统一身份认证用手机 UA，其余用桌面 UA。
+                // 不能在 onPageStarted 里改 UA 再 reload，那样会打断 CAS 的静默跳转，
+                // 表现为每点一个服务/任务都要重新登录。
+                String targetHost = Uri.parse(targetUrl).getHost();
+                String wantedUa = "authserver.njxzc.edu.cn".equals(targetHost)
+                        ? MOBILE_UA : PORTAL_DESKTOP_UA;
+                boolean uaChanged = !wantedUa.equals(webView.getSettings().getUserAgentString());
+                if (uaChanged) {
+                    webView.getSettings().setUserAgentString(wantedUa);
+                }
                 if (!appasReady && pendingServiceUrl.isEmpty()
                         && isAppasTargetUrl(targetUrl)) {
                     pendingServiceUrl = targetUrl;
                     webView.loadUrl(APPAS_HOME_URL);
                     return true;
                 }
-                if (!mappedUrl.isEmpty() || !targetUrl.equals(requestUrl)) {
+                if (uaChanged || !mappedUrl.isEmpty() || !targetUrl.equals(requestUrl)) {
                     webView.loadUrl(targetUrl);
                     return true;
                 }
@@ -255,22 +1117,24 @@ public class MainActivity extends Activity {
                                       android.graphics.Bitmap favicon) {
                 super.onPageStarted(webView, url, favicon);
                 if (index == 1) {
+                    Log.i("NXXSJHB", "portal page start: " + url);
                     if (portalLoadFailed) {
                         portalLoadFailed = false;
                         if (portalErrorView != null) {
                             portalErrorView.setVisibility(View.GONE);
                         }
                     }
-                    if (url != null) {
-                        if (url.contains("authserver.njxzc.edu.cn")) {
-                            appasReady = false;
-                        }
-                        String wanted = url.contains("authserver.njxzc.edu.cn")
-                                ? MOBILE_UA : PORTAL_DESKTOP_UA;
-                        if (!wanted.equals(webView.getSettings().getUserAgentString())) {
-                            webView.getSettings().setUserAgentString(wanted);
-                            webView.post(webView::reload);
-                        }
+                    onAuthPage = url != null && url.contains("authserver.njxzc.edu.cn");
+                    updatePortalHeader();
+                    if (onAuthPage) {
+                        appasReady = false;
+                    }
+                    // 正常路径已在 shouldOverrideUrlLoading 里按目标 host 预置 UA；
+                    // 这里只是兜底（个别情况下 shouldOverride 没被调用时才补一次）
+                    String wanted = onAuthPage ? MOBILE_UA : PORTAL_DESKTOP_UA;
+                    if (!wanted.equals(webView.getSettings().getUserAgentString())) {
+                        webView.getSettings().setUserAgentString(wanted);
+                        webView.post(webView::reload);
                     }
                 }
                 if (index == 2 && xsxkInitScript != null
@@ -282,21 +1146,35 @@ public class MainActivity extends Activity {
             @Override
             public void onPageFinished(WebView webView, String url) {
                 super.onPageFinished(webView, url);
-                if (index == 1 && portalFitScript != null
-                        && !portalFitScript.isEmpty()) {
-                    webView.evaluateJavascript(portalFitScript, null);
-                }
-                if (index == 1 && serviceFitScript != null
-                        && !serviceFitScript.isEmpty()) {
-                    webView.evaluateJavascript(serviceFitScript, null);
-                }
-                if (index == 1 && jwappFitScript != null
-                        && !jwappFitScript.isEmpty()) {
-                    webView.evaluateJavascript(jwappFitScript, null);
-                }
-                if (index == 1 && !pendingServiceUrl.isEmpty()
-                        && url != null && url.startsWith(APPAS_PREFIX)) {
-                    waitForAppasLogin(0, webView);
+                if (index == 1) {
+                    Log.i("NXXSJHB", "portal page finish: " + url);
+                    onAuthPage = url != null && url.contains("authserver.njxzc.edu.cn");
+                    updatePortalHeader();
+                    if (onAuthPage) {
+                        webView.evaluateJavascript(REMEMBER_ME_SCRIPT, null);
+                    } else {
+                        if (portalFitScript != null && !portalFitScript.isEmpty()) {
+                            webView.evaluateJavascript(portalFitScript, null);
+                        }
+                        if (portalFrameFitScript != null && !portalFrameFitScript.isEmpty()) {
+                            webView.evaluateJavascript(portalFrameFitScript, null);
+                        }
+                        if (serviceFitScript != null && !serviceFitScript.isEmpty()) {
+                            webView.evaluateJavascript(serviceFitScript, null);
+                        }
+                        if (jwappFitScript != null && !jwappFitScript.isEmpty()) {
+                            webView.evaluateJavascript(jwappFitScript, null);
+                        }
+                    }
+                    // 主动落盘 Cookie，避免切后台/被杀后登录态丢失导致点服务重新登录
+                    try {
+                        saveSessionCookieSnapshot();
+                        CookieManager.getInstance().flush();
+                    } catch (Exception ignored) {
+                    }
+                    if (!pendingServiceUrl.isEmpty()) {
+                        waitForAppasLogin(0, webView);
+                    }
                 }
                 if (index == 2) {
                     if (xsxkInitScript != null && !xsxkInitScript.isEmpty()) {
@@ -320,6 +1198,10 @@ public class MainActivity extends Activity {
                                         WebResourceError error) {
                 super.onReceivedError(webView, request, error);
                 if (index == 1 && request != null && request.isForMainFrame()) {
+                    // -3 是 ERR_ABORTED：页面正常换页时会取消旧请求，不应显示为加载失败
+                    if (error != null && error.getErrorCode() == -3) {
+                        return;
+                    }
                     showPortalLoadError();
                 }
             }
@@ -335,6 +1217,32 @@ public class MainActivity extends Activity {
             }
         });
         view.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onCreateWindow(WebView webView, boolean isDialog,
+                                          boolean isUserGesture, android.os.Message resultMsg) {
+                if (index != 1) {
+                    return false;
+                }
+                // 门户服务的 target=_blank / window.open 链接在当前 WebView 中打开（与鸿蒙 onWindowNew 一致）
+                WebView temp = new WebView(MainActivity.this);
+                temp.setWebViewClient(new WebViewClient() {
+                    @Override
+                    public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                        if (request != null && request.getUrl() != null) {
+                            try {
+                                webViews[1].loadUrl(request.getUrl().toString());
+                            } catch (Exception ignored) {
+                            }
+                        }
+                        return true;
+                    }
+                });
+                WebView.WebViewTransport transport = (WebView.WebViewTransport) resultMsg.obj;
+                transport.setWebView(temp);
+                resultMsg.sendToTarget();
+                return true;
+            }
+
             @Override
             public boolean onConsoleMessage(android.webkit.ConsoleMessage message) {
                 appendLog("[console] " + message.message());
@@ -407,11 +1315,290 @@ public class MainActivity extends Activity {
     }
 
     private void appendLog(String line) {
+        String stamp = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA).format(new Date());
+        String stamped = stamp + " " + (line == null ? "" : line.replace("\n", "\n" + stamp + " "));
         synchronized (consoleLog) {
-            consoleLog.append(line).append('\n');
-            if (consoleLog.length() > 20000) {
-                consoleLog.delete(0, consoleLog.length() - 20000);
+            consoleLog.append(stamped).append('\n');
+            if (consoleLog.length() > MAX_LOG_CHARS) {
+                int cut = consoleLog.indexOf("\n", consoleLog.length() - MAX_LOG_CHARS);
+                if (cut < 0) {
+                    cut = consoleLog.length() - MAX_LOG_CHARS;
+                }
+                consoleLog.delete(0, cut + 1);
             }
+        }
+    }
+
+    private String generateLogFileJson() throws Exception {
+        long now = System.currentTimeMillis();
+        long cutoff = now - LOG_WINDOW_MS;
+        SimpleDateFormat stampFormat = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA);
+        List<String> lines = new ArrayList<>();
+        synchronized (consoleLog) {
+            String snapshot = consoleLog.toString();
+            int start = 0;
+            while (start < snapshot.length()) {
+                int end = snapshot.indexOf('\n', start);
+                if (end < 0) {
+                    end = snapshot.length();
+                }
+                String line = snapshot.substring(start, end);
+                start = end + 1;
+                if (line.isEmpty()) {
+                    continue;
+                }
+                boolean recent = true;
+                if (line.length() >= 19) {
+                    try {
+                        Date date = stampFormat.parse(line.substring(0, 19));
+                        if (date != null && date.getTime() < cutoff) {
+                            recent = false;
+                        }
+                    } catch (Exception ignored) {
+                    }
+                }
+                if (recent) {
+                    lines.add(line);
+                }
+            }
+        }
+
+        StringBuilder body = new StringBuilder();
+        body.append("南晓学生聚合办 应用日志\n");
+        body.append("生成时间：").append(stampFormat.format(new Date(now))).append('\n');
+        body.append("应用版本：").append(appVersionText()).append(" (").append(appVersionCode()).append(")\n");
+        body.append("应用包名：").append(getPackageName()).append('\n');
+        body.append("设备：").append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append('\n');
+        body.append("系统：Android ").append(Build.VERSION.RELEASE).append('\n');
+        body.append("API 级别：").append(Build.VERSION.SDK_INT).append('\n');
+        body.append("日志范围：最近 6 小时\n");
+        body.append("运行日志条数：").append(lines.size()).append('\n');
+        body.append("当前页签：").append(TAB_LABELS[currentTab]).append('\n');
+        for (int i = 0; i < webViews.length; i++) {
+            String url = webViews[i].getUrl();
+            if (url != null && !url.isEmpty()) {
+                body.append("页面[").append(TAB_LABELS[i]).append("]：").append(url).append('\n');
+            }
+        }
+        body.append("----------------------------------------\n");
+        for (String line : lines) {
+            body.append(line).append('\n');
+        }
+        body.append("\n注意：日志可能包含访问地址等排查信息，请谨慎分享。\n");
+
+        File dir = new File(getCacheDir(), "app-logs");
+        if (!dir.exists() && !dir.mkdirs()) {
+            throw new IOException("无法创建日志目录");
+        }
+        File[] old = dir.listFiles();
+        if (old != null) {
+            for (File file : old) {
+                if (file.getName().startsWith("nanxiao-app-log-")) {
+                    file.delete();
+                }
+            }
+        }
+        String fileStamp = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.CHINA).format(new Date(now));
+        String fileName = "nanxiao-app-log-" + fileStamp + ".txt";
+        File file = new File(dir, fileName);
+        try (FileOutputStream output = new FileOutputStream(file)) {
+            output.write(body.toString().getBytes(StandardCharsets.UTF_8));
+        }
+        pendingLogFile = file;
+        pendingLogFileName = fileName;
+        JSONObject info = new JSONObject();
+        info.put("fileName", fileName);
+        info.put("sizeText", formatBytes(file.length()));
+        info.put("count", lines.size());
+        return info.toString();
+    }
+
+    private String appVersionCode() {
+        try {
+            PackageManager manager = getPackageManager();
+            android.content.pm.PackageInfo info = manager.getPackageInfo(getPackageName(), 0);
+            long code = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                    ? info.getLongVersionCode() : info.versionCode;
+            return String.valueOf(code);
+        } catch (Exception error) {
+            return "";
+        }
+    }
+
+    private String formatBytes(long bytes) {
+        if (bytes < 1024) {
+            return bytes + " B";
+        }
+        if (bytes < 1024L * 1024L) {
+            return String.format(Locale.CHINA, "%.1f KB", bytes / 1024.0);
+        }
+        return String.format(Locale.CHINA, "%.2f MB", bytes / 1024.0 / 1024.0);
+    }
+
+    private void notifyMyPage(String script) {
+        mainHandler.post(() -> {
+            try {
+                webViews[5].evaluateJavascript(script, null);
+            } catch (Exception ignored) {
+            }
+        });
+    }
+
+    private void shareLogInternal() {
+        if (pendingLogFile == null || !pendingLogFile.exists()) {
+            return;
+        }
+        try {
+            Uri uri = LogFileProvider.uriForFile(this, pendingLogFile);
+            Intent share = new Intent(Intent.ACTION_SEND);
+            share.setType("text/plain");
+            share.putExtra(Intent.EXTRA_SUBJECT, "南晓学生聚合办应用日志");
+            share.putExtra(Intent.EXTRA_TEXT, "南晓学生聚合办应用日志");
+            share.putExtra(Intent.EXTRA_STREAM, uri);
+            share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            Intent chooser = Intent.createChooser(share, "分享应用日志");
+            chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            deleteLogOnResume = true;
+            startActivity(chooser);
+        } catch (Exception error) {
+            deleteLogOnResume = false;
+            notifyMyPage("window.onLogMessage && window.onLogMessage('无法打开系统分享面板，请稍后重试。',false)");
+        }
+    }
+
+    private void exportLogInternal() {
+        if (pendingLogFile == null || !pendingLogFile.exists() || logExportInFlight) {
+            return;
+        }
+        logExportInFlight = true;
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("text/plain");
+        intent.putExtra(Intent.EXTRA_TITLE, pendingLogFileName);
+        try {
+            startActivityForResult(intent, REQ_EXPORT_LOG);
+        } catch (Exception error) {
+            logExportInFlight = false;
+            notifyMyPage("window.onLogMessage && window.onLogMessage('导出失败，请重试。',false)");
+        }
+    }
+
+    private void clearLogCacheAndNotify(String message) {
+        clearLogCache();
+        notifyMyPage("window.onLogCleared && window.onLogCleared(" + JSONObject.quote(message) + ")");
+    }
+
+    private void clearLogCache() {
+        File dir = new File(getCacheDir(), "app-logs");
+        File[] files = dir.listFiles();
+        if (files != null) {
+            for (File file : files) {
+                file.delete();
+            }
+        }
+        dir.delete();
+        pendingLogFile = null;
+        pendingLogFileName = "";
+        synchronized (consoleLog) {
+            consoleLog.setLength(0);
+        }
+    }
+
+    /**
+     * 保存学校 CAS/eHall 的会话 Cookie，避免 WebView 进程重启后会话 Cookie 丢失。
+     * CASTGC 是一次性票据，不能落盘，否则会把本来有效的 ehall 会话踢回登录页。
+     */
+    private void saveSessionCookieSnapshot() {
+        try {
+            CookieManager manager = CookieManager.getInstance();
+            JSONArray records = new JSONArray();
+            Set<String> seen = new HashSet<>();
+            for (String[] group : COOKIE_GROUPS) {
+                String raw = manager.getCookie(group[0]);
+                if (raw == null || raw.isEmpty()) {
+                    continue;
+                }
+                for (String part : raw.split("; ")) {
+                    String pair = part.trim();
+                    if (pair.isEmpty() || seen.contains(pair)) {
+                        continue;
+                    }
+                    int equal = pair.indexOf('=');
+                    String name = equal >= 0 ? pair.substring(0, equal) : pair;
+                    String value = equal >= 0 ? pair.substring(equal + 1) : "";
+                    if (name.isEmpty() || "CASTGC".equals(name)) {
+                        continue;
+                    }
+                    seen.add(pair);
+                    JSONObject record = new JSONObject();
+                    record.put("name", name);
+                    record.put("value", value);
+                    record.put("url", group[0]);
+                    record.put("path", group[1]);
+                    records.put(record);
+                }
+            }
+            JSONObject snapshot = new JSONObject();
+            snapshot.put("savedAt", System.currentTimeMillis());
+            snapshot.put("records", records);
+            getSharedPreferences("session_cookie_vault", MODE_PRIVATE).edit()
+                    .putString("snapshot_v1", snapshot.toString()).apply();
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void restoreSessionCookieSnapshot() {
+        try {
+            CookieManager manager = CookieManager.getInstance();
+            // 与鸿蒙版一致：CASTGC 换过一次票后即失效，旧 TGT 会把有效的 ehall 会话踢回登录页
+            clearCastgc(manager);
+            String raw = getSharedPreferences("session_cookie_vault", MODE_PRIVATE)
+                    .getString("snapshot_v1", "");
+            if (raw.isEmpty()) {
+                return;
+            }
+            JSONObject snapshot = new JSONObject(raw);
+            long savedAt = snapshot.optLong("savedAt", 0L);
+            if (savedAt <= 0L || System.currentTimeMillis() - savedAt > SNAPSHOT_MAX_AGE_MS) {
+                return;
+            }
+            JSONArray records = snapshot.optJSONArray("records");
+            int restored = 0;
+            if (records != null) {
+                for (int i = 0; i < records.length(); i++) {
+                    JSONObject record = records.optJSONObject(i);
+                    if (record == null) {
+                        continue;
+                    }
+                    String name = record.optString("name", "");
+                    String value = record.optString("value", "");
+                    String url = record.optString("url", "");
+                    String path = record.optString("path", "");
+                    if (name.isEmpty() || value.isEmpty() || url.isEmpty() || path.isEmpty()
+                            || "CASTGC".equals(name)) {
+                        continue;
+                    }
+                    String cookie = name + "=" + value + "; Max-Age=" + COOKIE_MAX_AGE_SECONDS
+                            + "; Path=" + path + (url.startsWith("https://") ? "; Secure" : "");
+                    manager.setCookie(url, cookie);
+                    restored++;
+                }
+            }
+            clearCastgc(manager);
+            if (restored > 0) {
+                manager.flush();
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void clearCastgc(CookieManager manager) {
+        try {
+            manager.setCookie("https://authserver.njxzc.edu.cn/authserver/login",
+                    "CASTGC=; Max-Age=0; Path=/authserver; Secure");
+            manager.setCookie("https://authserver.njxzc.edu.cn/",
+                    "CASTGC=; Max-Age=0; Path=/authserver; Secure");
+        } catch (Exception ignored) {
         }
     }
 
@@ -464,22 +1651,83 @@ public class MainActivity extends Activity {
         });
     }
 
+    // 点击底部页签：除了切换页签，还把对应板块重置到首页/顶部（与鸿蒙版一致）
+    private void onTabClicked(int index) {
+        resetTab(index);
+        selectTab(index);
+    }
+
+    private void resetTab(int index) {
+        switch (index) {
+            case 0:
+                evalIn(0, "(function(){try{closeEditor();goToday();window.scrollTo(0,0);}catch(e){}})()");
+                break;
+            case 1:
+                resetPortalTab();
+                break;
+            case 2: {
+                String url = webViews[2].getUrl();
+                if (url != null && url.contains("/xsxk/profile/index.html")) {
+                    evalIn(2, "window.scrollTo(0,0);");
+                } else {
+                    webViews[2].loadUrl(XSXK_URL);
+                }
+                break;
+            }
+            case 3:
+                resetWashTab();
+                break;
+            case 4:
+                evalIn(4, "window.scrollTo(0,0);");
+                break;
+            case 5:
+                evalIn(5, "window.scrollTo(0,0);");
+                break;
+            default:
+                break;
+        }
+    }
+
     private void selectTab(int index) {
         currentTab = index;
         for (int i = 0; i < webViews.length; i++) {
             boolean selected = i == index;
-            webViews[i].setVisibility(selected ? View.VISIBLE : View.GONE);
+            View root = tabRoots[i] != null ? tabRoots[i] : webViews[i];
+            root.setVisibility(selected ? View.VISIBLE : View.GONE);
             tabViews[i].setTextColor(selected ? Color.rgb(11, 87, 208) : Color.rgb(75, 85, 99));
-            tabViews[i].setTypeface(null, selected ? android.graphics.Typeface.BOLD
-                    : android.graphics.Typeface.NORMAL);
+            tabViews[i].setTypeface(null, selected ? Typeface.BOLD : Typeface.NORMAL);
         }
         if (portalErrorView != null) {
             portalErrorView.setVisibility(index == 1 && portalLoadFailed ? View.VISIBLE : View.GONE);
         }
+        updatePortalHeader();
     }
 
     @Override
     public void onBackPressed() {
+        if (currentTab == 1) {
+            String currentUrl = webViews[1].getUrl();
+            if (currentUrl != null) {
+                String hash = "";
+                int hashIndex = currentUrl.indexOf('#');
+                if (hashIndex >= 0) {
+                    hash = currentUrl.substring(hashIndex);
+                }
+                boolean isPortalHome = currentUrl.contains("/xsnew/index.html")
+                        && (hash.isEmpty() || hash.equals("#/") || hash.equals("#/work")
+                        || hash.startsWith("#/work?"));
+                if (!isPortalHome) {
+                    if (webViews[1].canGoBack()) {
+                        webViews[1].goBack();
+                        return;
+                    }
+                    if (currentUrl.contains("/xsnew/index.html")) {
+                        evalIn(1, "location.hash='#/';");
+                        return;
+                    }
+                }
+            }
+        }
         WebView view = webViews[currentTab];
         if (view.canGoBack()) {
             view.goBack();
@@ -489,8 +1737,49 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        if (deleteLogOnResume) {
+            deleteLogOnResume = false;
+            clearLogCacheAndNotify("分享面板已关闭，应用内日志缓存已清理。");
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_EXPORT_LOG) {
+            logExportInFlight = false;
+            if (resultCode == RESULT_OK && data != null && data.getData() != null
+                    && pendingLogFile != null && pendingLogFile.exists()) {
+                try (InputStream input = new FileInputStream(pendingLogFile);
+                     OutputStream output = getContentResolver().openOutputStream(data.getData())) {
+                    if (output == null) {
+                        throw new IOException("无法写入导出文件");
+                    }
+                    byte[] buffer = new byte[8192];
+                    int count;
+                    while ((count = input.read(buffer)) > 0) {
+                        output.write(buffer, 0, count);
+                    }
+                    output.flush();
+                    clearLogCacheAndNotify("已导出到所选文件，应用内日志缓存已清理。");
+                } catch (Exception error) {
+                    notifyMyPage("window.onLogMessage && window.onLogMessage('导出失败，请重试。',false)");
+                }
+            } else {
+                notifyMyPage("window.onLogMessage && window.onLogMessage('已取消导出。',false)");
+            }
+        }
+    }
+
+    @Override
     protected void onPause() {
-        CookieManager.getInstance().flush();
+        try {
+            saveSessionCookieSnapshot();
+            CookieManager.getInstance().flush();
+        } catch (Exception ignored) {
+        }
         super.onPause();
     }
 
@@ -598,35 +1887,27 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
-        public void shareLog() {
+        public void generateLog() {
             runOnUiThread(() -> {
-                StringBuilder text = new StringBuilder();
-                text.append("南晓学生聚合办 应用日志\n");
-                text.append("生成时间：").append(new SimpleDateFormat("yyyy-MM-dd HH:mm:ss",
-                        Locale.CHINA).format(new Date())).append('\n');
-                text.append("应用版本：").append(appVersionText()).append('\n');
-                text.append("包名：").append(getPackageName()).append('\n');
-                text.append("设备：").append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append('\n');
-                text.append("Android：").append(Build.VERSION.RELEASE)
-                        .append(" / API ").append(Build.VERSION.SDK_INT).append('\n');
-                text.append("当前页签：").append(TAB_LABELS[currentTab]).append('\n');
-                for (int i = 0; i < webViews.length; i++) {
-                    String url = webViews[i].getUrl();
-                    if (url != null && !url.isEmpty()) {
-                        text.append("页面[").append(TAB_LABELS[i]).append("]：")
-                                .append(url).append('\n');
-                    }
+                try {
+                    final String info = generateLogFileJson();
+                    notifyMyPage("window.onLogGenerated && window.onLogGenerated("
+                            + JSONObject.quote(info) + ")");
+                } catch (Exception error) {
+                    appendLog("[log] generate failed: " + error.getMessage());
+                    notifyMyPage("window.onLogError && window.onLogError('生成应用日志失败，请稍后重试。')");
                 }
-                synchronized (consoleLog) {
-                    text.append("最近日志：\n").append(consoleLog);
-                }
-                text.append("\n注意：日志可能包含访问地址等排查信息，请谨慎分享。\n");
-                Intent share = new Intent(Intent.ACTION_SEND);
-                share.setType("text/plain");
-                share.putExtra(Intent.EXTRA_SUBJECT, "南晓学生聚合办应用日志");
-                share.putExtra(Intent.EXTRA_TEXT, text.toString());
-                startActivity(Intent.createChooser(share, "分享应用日志"));
             });
+        }
+
+        @JavascriptInterface
+        public void shareLogFile() {
+            runOnUiThread(() -> shareLogInternal());
+        }
+
+        @JavascriptInterface
+        public void exportLogFile() {
+            runOnUiThread(() -> exportLogInternal());
         }
 
         @JavascriptInterface
@@ -660,6 +1941,27 @@ public class MainActivity extends Activity {
     }
 
     private class LaundryBridge {
+        private final Set<String> scheduledOrderIds = new HashSet<>();
+
+        void cancelAll() {
+            try {
+                AlarmManager alarmManager =
+                        (AlarmManager) getSystemService(Context.ALARM_SERVICE);
+                if (alarmManager == null) {
+                    return;
+                }
+                for (String id : scheduledOrderIds) {
+                    Intent intent = new Intent(MainActivity.this, LaundryAlarmReceiver.class);
+                    PendingIntent pendingIntent = PendingIntent.getBroadcast(
+                            MainActivity.this, id.hashCode(), intent,
+                            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+                    alarmManager.cancel(pendingIntent);
+                }
+                scheduledOrderIds.clear();
+            } catch (Exception ignored) {
+            }
+        }
+
         @JavascriptInterface
         public void scheduleOrderReminder(String payloadString) {
             try {
@@ -678,6 +1980,7 @@ public class MainActivity extends Activity {
                 PendingIntent pendingIntent = PendingIntent.getBroadcast(
                         MainActivity.this, id.hashCode(), intent,
                         PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+                scheduledOrderIds.add(id);
                 AlarmManager alarmManager =
                         (AlarmManager) getSystemService(Context.ALARM_SERVICE);
                 if (alarmManager == null) {
@@ -766,6 +2069,33 @@ public class MainActivity extends Activity {
             } catch (Exception ignored) {
             }
         });
+    }
+
+    private JSONArray fetchMachineTypes() throws Exception {
+        String typeText = postForm("https://userapi.qiekj.com/machineModel/nearByList",
+                "", "shopId=" + URLEncoder.encode(LAUNDRY_STORE_ID, "UTF-8"));
+        JSONObject typeRoot = new JSONObject(typeText);
+        if (typeRoot.optInt("code", -1) != 0) {
+            throw new IOException("机器类型加载失败");
+        }
+        JSONObject typeData = typeRoot.optJSONObject("data");
+        JSONArray items = typeData == null ? null : typeData.optJSONArray("items");
+        JSONArray result = new JSONArray();
+        if (items != null) {
+            for (int i = 0; i < items.length(); i++) {
+                JSONObject item = items.optJSONObject(i);
+                if (item == null) {
+                    continue;
+                }
+                JSONObject type = new JSONObject();
+                type.put("id", item.optString("machineTypeId", ""));
+                type.put("name", item.optString("machineTypeName", ""));
+                type.put("idle", item.optInt("idleCount", 0));
+                type.put("working", item.optInt("workingCount", 0));
+                result.put(type);
+            }
+        }
+        return result;
     }
 
     private String fetchMachineGroups() throws Exception {
@@ -1107,5 +2437,50 @@ public class MainActivity extends Activity {
         SimpleDateFormat format = new SimpleDateFormat("yyyy-MM-dd", Locale.CHINA);
         format.setTimeZone(TimeZone.getDefault());
         return format.format(date);
+    }
+
+    /**
+     * 嵌在 ScrollView 里的 WebView：内层滚到顶/底后把手势交还给外层滚动，
+     * 避免“正在进行”的订单 H5 占住纵向滑动。
+     */
+    private static class NestedScrollWebView extends WebView {
+        private float lastY;
+
+        NestedScrollWebView(Context context) {
+            super(context);
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent event) {
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    lastY = event.getY();
+                    if (getParent() != null) {
+                        getParent().requestDisallowInterceptTouchEvent(true);
+                    }
+                    break;
+                case MotionEvent.ACTION_MOVE: {
+                    float dy = event.getY() - lastY;
+                    lastY = event.getY();
+                    boolean atTop = !canScrollVertically(-1);
+                    boolean atBottom = !canScrollVertically(1);
+                    boolean pullingDown = dy > 0;
+                    if (getParent() != null) {
+                        getParent().requestDisallowInterceptTouchEvent(
+                                !((pullingDown && atTop) || (!pullingDown && atBottom)));
+                    }
+                    break;
+                }
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    if (getParent() != null) {
+                        getParent().requestDisallowInterceptTouchEvent(false);
+                    }
+                    break;
+                default:
+                    break;
+            }
+            return super.onTouchEvent(event);
+        }
     }
 }

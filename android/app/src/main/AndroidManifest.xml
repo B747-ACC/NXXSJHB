@@ -29,6 +29,12 @@
         <receiver
             android:name=".LaundryAlarmReceiver"
             android:exported="false" />
+
+        <provider
+            android:name=".LogFileProvider"
+            android:authorities="com.example.nxxsjhcampushub.logs"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 
 </manifest>
