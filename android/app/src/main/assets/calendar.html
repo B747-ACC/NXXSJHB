@@ -66,6 +66,7 @@ textarea{min-height:76px;resize:vertical}
   <div class="panel">
     <div class="day-title" id="dayTitle"></div>
     <div id="dayEvents"></div>
+    <div id="examStatus" class="status" style="margin-top:8px;display:none"></div>
   </div>
 
   <div class="panel">
@@ -181,6 +182,8 @@ function render(){
     if(item.type==='important'){div.onclick=()=>editEvent(item.id);}
     list.appendChild(div);
   });
+  const examStatusEl=document.getElementById('examStatus');
+  if(examStatusEl){examStatusEl.textContent=examStatus;examStatusEl.style.display=examStatus?'block':'none';}
   renderUpcoming();
 }
 function renderUpcoming(){
