@@ -85,6 +85,8 @@ public class MainActivity extends Activity {
     private FrameLayout content;
     private View portalErrorView;
     private boolean portalLoadFailed = false;
+    private boolean appasReady = false;
+    private String pendingServiceUrl = "";
     private int currentTab = 0;
     private boolean pendingQrSave = false;
     private String laundryFilterScript = "";
@@ -102,6 +104,9 @@ public class MainActivity extends Activity {
     private static final String PORTAL_DESKTOP_UA =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
                     + "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+    private static final String APPAS_HOME_URL = "https://appas.appcasb.njxzc.edu.cn/";
+    private static final String APPAS_PREFIX = "https://appas.appcasb.njxzc.edu.cn/";
+    private static final String APAAS_PREFIX = "https://apaas.njxzc.edu.cn/app/";
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -216,6 +221,29 @@ public class MainActivity extends Activity {
         }
         view.setWebViewClient(new WebViewClient() {
             @Override
+            public boolean shouldOverrideUrlLoading(WebView webView,
+                                                    WebResourceRequest request) {
+                if (index != 1 || request == null || !request.isForMainFrame()) {
+                    return false;
+                }
+                String requestUrl = request.getUrl().toString();
+                String mappedUrl = mapApaasToAppas(requestUrl);
+                String targetUrl = upgradeInsecureEhallUrl(
+                        mappedUrl.isEmpty() ? requestUrl : mappedUrl);
+                if (!appasReady && pendingServiceUrl.isEmpty()
+                        && isAppasTargetUrl(targetUrl)) {
+                    pendingServiceUrl = targetUrl;
+                    webView.loadUrl(APPAS_HOME_URL);
+                    return true;
+                }
+                if (!mappedUrl.isEmpty() || !targetUrl.equals(requestUrl)) {
+                    webView.loadUrl(targetUrl);
+                    return true;
+                }
+                return false;
+            }
+
+            @Override
             public void onPageStarted(WebView webView, String url,
                                       android.graphics.Bitmap favicon) {
                 super.onPageStarted(webView, url, favicon);
@@ -227,6 +255,9 @@ public class MainActivity extends Activity {
                         }
                     }
                     if (url != null) {
+                        if (url.contains("authserver.njxzc.edu.cn")) {
+                            appasReady = false;
+                        }
                         String wanted = url.contains("authserver.njxzc.edu.cn")
                                 ? MOBILE_UA : PORTAL_DESKTOP_UA;
                         if (!wanted.equals(webView.getSettings().getUserAgentString())) {
@@ -255,6 +286,10 @@ public class MainActivity extends Activity {
                 if (index == 1 && jwappFitScript != null
                         && !jwappFitScript.isEmpty()) {
                     webView.evaluateJavascript(jwappFitScript, null);
+                }
+                if (index == 1 && !pendingServiceUrl.isEmpty()
+                        && url != null && url.startsWith(APPAS_PREFIX)) {
+                    waitForAppasLogin(0, webView);
                 }
                 if (index == 2) {
                     if (xsxkInitScript != null && !xsxkInitScript.isEmpty()) {
@@ -301,6 +336,59 @@ public class MainActivity extends Activity {
         });
         WebView.setWebContentsDebuggingEnabled(true);
         return view;
+    }
+
+    private String mapApaasToAppas(String url) {
+        if (url != null && url.startsWith(APAAS_PREFIX)) {
+            return APPAS_PREFIX + "app/" + url.substring(APAAS_PREFIX.length());
+        }
+        return "";
+    }
+
+    private boolean isAppasTargetUrl(String url) {
+        return url != null && url.startsWith(APPAS_PREFIX)
+                && !url.equals(APPAS_HOME_URL);
+    }
+
+    private String upgradeInsecureEhallUrl(String url) {
+        String prefix = "http://ehall.njxzc.edu.cn/";
+        if (url != null && url.startsWith(prefix)) {
+            return "https://ehall.njxzc.edu.cn/" + url.substring(prefix.length());
+        }
+        return url;
+    }
+
+    private void waitForAppasLogin(int attempt, WebView webView) {
+        if (pendingServiceUrl.isEmpty()) {
+            return;
+        }
+        webView.evaluateJavascript(
+                "(function(){try{return localStorage.getItem('pro__Access-Token')"
+                        + "||localStorage.getItem('pro__userInfo')||'';}catch(e){return '';}})()",
+                value -> {
+                    if (pendingServiceUrl.isEmpty()) {
+                        return;
+                    }
+                    String text = value == null ? "" : value;
+                    if (text.length() >= 2 && text.startsWith("\"") && text.endsWith("\"")) {
+                        text = text.substring(1, text.length() - 1);
+                    }
+                    if (!text.isEmpty() && !text.equals("null")) {
+                        String target = pendingServiceUrl;
+                        pendingServiceUrl = "";
+                        appasReady = true;
+                        webView.loadUrl(target);
+                        return;
+                    }
+                    if (attempt < 20) {
+                        mainHandler.postDelayed(() -> waitForAppasLogin(attempt + 1, webView), 500);
+                    } else {
+                        String target = pendingServiceUrl;
+                        pendingServiceUrl = "";
+                        appasReady = true;
+                        webView.loadUrl(target);
+                    }
+                });
     }
 
     private String readAsset(String name) {

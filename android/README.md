@@ -14,6 +14,12 @@
 
 ## 构建
 
+本地已使用 JDK 17、Gradle 8.11.1、Android SDK 35 验证构建成功：
+
+```text
+app/build/outputs/apk/debug/app-debug.apk
+```
+
 GitHub Actions 工作流位于仓库根目录：
 
 ```text
