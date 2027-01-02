@@ -167,6 +167,9 @@ public class MainActivity extends Activity {
     private static final String PORTAL_DESKTOP_UA =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
                     + "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+    private static final String AUTH_MOBILE_UA =
+            "Mozilla/5.0 (Linux; Android 10; HarmonyOS; ALN-AL00; HMSCore 6.13.0.321) "
+                    + "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/114.0.5735.196 Mobile Safari/537.36";
     private static final String APPAS_HOME_URL = "https://appas.appcasb.njxzc.edu.cn/";
     private static final String APPAS_PREFIX = "https://appas.appcasb.njxzc.edu.cn/";
     private static final String APAAS_PREFIX = "https://apaas.njxzc.edu.cn/app/";
@@ -1091,10 +1094,10 @@ public class MainActivity extends Activity {
                 String mappedUrl = mapApaasToAppas(requestUrl);
                 String targetUrl = upgradeInsecureEhallUrl(
                         mappedUrl.isEmpty() ? requestUrl : mappedUrl);
-                // 门户页签统一使用桌面 UA（与鸿蒙端一致：整个门户按 PC 端定向，
-                // 认证页也用电脑版，UI 适配只靠注入的 CSS/适屏脚本）。
-                // 之前给认证页强套手机 UA 会把 CAS 会话建成“手机端”，jwapp 服务会以 403 拒绝提供服务。
-                String wantedUa = PORTAL_DESKTOP_UA;
+                // 与鸿蒙端一致：门户及其服务用桌面 UA（PC 模板），统一身份认证页用手机 UA（手机版登录卡片）。
+                String targetHost = Uri.parse(targetUrl).getHost();
+                String wantedUa = "authserver.njxzc.edu.cn".equals(targetHost)
+                        ? AUTH_MOBILE_UA : PORTAL_DESKTOP_UA;
                 boolean uaChanged = !wantedUa.equals(webView.getSettings().getUserAgentString());
                 if (uaChanged) {
                     webView.getSettings().setUserAgentString(wantedUa);
@@ -1131,9 +1134,10 @@ public class MainActivity extends Activity {
                         sawAuthPage = true;
                         jwappWarmupStarted = false;
                     }
-                    // 整个门户页签（包括认证页）都用桌面 UA，兜底保持一致
-                    if (!PORTAL_DESKTOP_UA.equals(webView.getSettings().getUserAgentString())) {
-                        webView.getSettings().setUserAgentString(PORTAL_DESKTOP_UA);
+                    // 兜底：认证页用手机 UA，其余用桌面 UA
+                    String wanted = onAuthPage ? AUTH_MOBILE_UA : PORTAL_DESKTOP_UA;
+                    if (!wanted.equals(webView.getSettings().getUserAgentString())) {
+                        webView.getSettings().setUserAgentString(wanted);
                         webView.post(webView::reload);
                     }
                 }
@@ -1165,11 +1169,8 @@ public class MainActivity extends Activity {
                         if (jwappFitScript != null && !jwappFitScript.isEmpty()) {
                             webView.evaluateJavascript(jwappFitScript, null);
                         }
-                        // 登录后（或工作台加载时）用原生 HTTP 预热 jwapp 会话，写入 _WEU；
-                        // 不经过 WebView、不跟随到 authserver，避免消耗/破坏 CAS 登录态。
-                        if (url != null && url.contains("/xsnew/index.html")) {
-                            warmupJwappNatively();
-                        }
+                        // 不再在工作台加载时无条件预热 jwapp：鸿蒙端也没有这一步，
+                        // 且实测 /serviceShow 的 grantData 与 _WEU 无关。
                     }
                     // 主动落盘 Cookie，避免切后台/被杀后登录态丢失导致点服务重新登录
                     try {
