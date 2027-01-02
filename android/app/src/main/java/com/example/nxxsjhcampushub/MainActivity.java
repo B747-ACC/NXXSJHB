@@ -39,6 +39,8 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -112,6 +114,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        PDFBoxResourceLoader.init(getApplicationContext());
         getWindow().setStatusBarColor(Color.WHITE);
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
 
@@ -626,6 +629,30 @@ public class MainActivity extends Activity {
         public void loadExams() {
             runOnUiThread(() -> startExamFetch(true));
         }
+
+        @JavascriptInterface
+        public void loadSchoolCalendar() {
+            runOnUiThread(() -> new Thread(() -> {
+                try {
+                    String json = SchoolCalendarService.load();
+                    deliverSchoolCalendar(json, true);
+                } catch (Exception error) {
+                    appendLog("[school-calendar] refresh failed: " + error.getMessage());
+                    deliverSchoolCalendar("", false);
+                }
+            }).start());
+        }
+    }
+
+    private void deliverSchoolCalendar(String json, boolean success) {
+        String script = "window.onSchoolCalendar(" + JSONObject.quote(json) + ","
+                + success + ")";
+        mainHandler.post(() -> {
+            try {
+                webViews[0].evaluateJavascript(script, null);
+            } catch (Exception ignored) {
+            }
+        });
     }
 
     private class LaundryBridge {

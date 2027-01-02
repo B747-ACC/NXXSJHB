@@ -69,7 +69,7 @@ textarea{min-height:76px;resize:vertical}
   </div>
 
   <div class="panel">
-    <div class="section-title">2026-2027学年校历 · 重要事件</div>
+    <div class="section-title" id="schoolTitle">2026-2027学年校历 · 重要事件</div>
     <div id="upcoming"></div>
     <button class="add" onclick="openEditor()">＋ 添加重要事件</button>
     <div class="hint">考试安排登录学校融合门户后读取；校历为学校官网 2026-2027 学年校历。校历和考试数据具体以学校通知为准。<span style="color:#0B57D0" onclick="native.openUrl('https://www.njxzc.edu.cn/7238/list.psp')">打开学校官网校历</span></div>
@@ -99,11 +99,11 @@ textarea{min-height:76px;resize:vertical}
   </div>
 </div>
 <script>
-const SCHOOL_TERMS=[
+let SCHOOL_TERMS=[
   {id:'2026-2027-1',name:'2026-2027学年第一学期',start:'2026-09-07',end:'2027-01-15'},
   {id:'2026-2027-2',name:'2026-2027学年第二学期',start:'2027-02-22',end:'2027-07-02'}
 ];
-const SCHOOL_EVENTS=[
+let SCHOOL_EVENTS=[
   {id:'term1-register',date:'2026-09-05',endDate:'2026-09-06',title:'在校生报到',kind:'开学',note:'9月7日正式上课。'},
   {id:'term1-first-class',date:'2026-09-07',endDate:'2026-09-07',title:'第一学期正式上课',kind:'开学',note:'第一教学周开始，共19个教学周。'},
   {id:'freshman-register',date:'2026-09-12',endDate:'2026-09-12',title:'2026级新生报到',kind:'新生',note:'2026级新生报到日。'},
@@ -223,8 +223,23 @@ window.onExams=function(json,message){
   examStatus=message||'';
   render();
 };
+window.onSchoolCalendar=function(json,success){
+  if(!success){return;}
+  try{
+    var data=JSON.parse(json||'{}');
+    if(!data.title){return;}
+    document.getElementById('schoolTitle').textContent=data.title+' · 重要事件';
+    // 当前学年使用内置的精确日期；换学年时采用官网 PDF 解析结果。
+    if(data.title!=='2026-2027学年校历' && data.terms && data.events){
+      SCHOOL_TERMS=data.terms;
+      SCHOOL_EVENTS=data.events;
+      render();
+    }
+  }catch(e){}
+};
 document.addEventListener('DOMContentLoaded',function(){
   loadImportant();render();loadExams();
+  try{native.loadSchoolCalendar();}catch(e){}
 });
 </script>
 </body>
