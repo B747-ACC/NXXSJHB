@@ -1091,12 +1091,10 @@ public class MainActivity extends Activity {
                 String mappedUrl = mapApaasToAppas(requestUrl);
                 String targetUrl = upgradeInsecureEhallUrl(
                         mappedUrl.isEmpty() ? requestUrl : mappedUrl);
-                // 在请求发出前按目标 host 设置 UA：统一身份认证用手机 UA，其余用桌面 UA。
-                // 不能在 onPageStarted 里改 UA 再 reload，那样会打断 CAS 的静默跳转，
-                // 表现为每点一个服务/任务都要重新登录。
-                String targetHost = Uri.parse(targetUrl).getHost();
-                String wantedUa = "authserver.njxzc.edu.cn".equals(targetHost)
-                        ? MOBILE_UA : PORTAL_DESKTOP_UA;
+                // 门户页签统一使用桌面 UA（与鸿蒙端一致：整个门户按 PC 端定向，
+                // 认证页也用电脑版，UI 适配只靠注入的 CSS/适屏脚本）。
+                // 之前给认证页强套手机 UA 会把 CAS 会话建成“手机端”，jwapp 服务会以 403 拒绝提供服务。
+                String wantedUa = PORTAL_DESKTOP_UA;
                 boolean uaChanged = !wantedUa.equals(webView.getSettings().getUserAgentString());
                 if (uaChanged) {
                     webView.getSettings().setUserAgentString(wantedUa);
@@ -1133,11 +1131,9 @@ public class MainActivity extends Activity {
                         sawAuthPage = true;
                         jwappWarmupStarted = false;
                     }
-                    // 正常路径已在 shouldOverrideUrlLoading 里按目标 host 预置 UA；
-                    // 这里只是兜底（个别情况下 shouldOverride 没被调用时才补一次）
-                    String wanted = onAuthPage ? MOBILE_UA : PORTAL_DESKTOP_UA;
-                    if (!wanted.equals(webView.getSettings().getUserAgentString())) {
-                        webView.getSettings().setUserAgentString(wanted);
+                    // 整个门户页签（包括认证页）都用桌面 UA，兜底保持一致
+                    if (!PORTAL_DESKTOP_UA.equals(webView.getSettings().getUserAgentString())) {
+                        webView.getSettings().setUserAgentString(PORTAL_DESKTOP_UA);
                         webView.post(webView::reload);
                     }
                 }
