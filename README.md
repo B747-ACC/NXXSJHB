@@ -1,4 +1,4 @@
-# 南晓学生聚合办（HarmonyOS NEXT 原型）
+# 南晓学生聚合办（HarmonyOS NEXT 原型，同时提供安卓版）
 
 一个面向 HarmonyOS NEXT 的六页签 ArkTS 骨架，顺序为 **日历 / 门户 / 选课 / 洗涤 / 官网 / 我的**：
 
