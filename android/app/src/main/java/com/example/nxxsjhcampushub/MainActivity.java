@@ -129,6 +129,7 @@ public class MainActivity extends Activity {
     private View portalFitButton;
     private boolean onAuthPage = false;
     private boolean sawAuthPage = false;
+    private boolean jwappWarmupStarted = false;
 
     private LinearLayout washRoot;
     private ScrollView washScroll;
@@ -1130,6 +1131,7 @@ public class MainActivity extends Activity {
                     if (onAuthPage) {
                         appasReady = false;
                         sawAuthPage = true;
+                        jwappWarmupStarted = false;
                     }
                     // 正常路径已在 shouldOverrideUrlLoading 里按目标 host 预置 UA；
                     // 这里只是兜底（个别情况下 shouldOverride 没被调用时才补一次）
@@ -1166,6 +1168,11 @@ public class MainActivity extends Activity {
                         }
                         if (jwappFitScript != null && !jwappFitScript.isEmpty()) {
                             webView.evaluateJavascript(jwappFitScript, null);
+                        }
+                        // 登录后（或工作台加载时）用原生 HTTP 预热 jwapp 会话，写入 _WEU；
+                        // 不经过 WebView、不跟随到 authserver，避免消耗/破坏 CAS 登录态。
+                        if (url != null && url.contains("/xsnew/index.html")) {
+                            warmupJwappNatively();
                         }
                     }
                     // 主动落盘 Cookie，避免切后台/被杀后登录态丢失导致点服务重新登录
@@ -2284,15 +2291,133 @@ public class MainActivity extends Activity {
                 boolean needsWarmup = "LOGIN_REQUIRED".equals(message)
                         || message.startsWith("HTTP 403");
                 if (allowWarmup && needsWarmup) {
-                    // 与鸿蒙版一致：仅在 jwapp 会话缺失（接口返回未登录/403）时才用隐藏 iframe 预热
+                    // 仅在 jwapp 会话缺失（接口返回未登录/403）时预热；预热走原生 HTTP，不碰 CAS
                     runOnUiThread(() -> {
-                        injectJwappWarmup();
+                        warmupJwappNatively();
                         mainHandler.postDelayed(() -> startExamFetch(false), 6000);
                     });
                 } else {
                     deliverExams("[]", "读取失败，请确认已登录融合门户后重试");
                 }
             }
+        }).start();
+    }
+
+    private String mergeSetCookie(String cookieHeader, String setCookie) {
+        if (setCookie == null) {
+            return cookieHeader;
+        }
+        String pair = setCookie;
+        int semi = pair.indexOf(';');
+        if (semi >= 0) {
+            pair = pair.substring(0, semi);
+        }
+        pair = pair.trim();
+        int equal = pair.indexOf('=');
+        if (equal <= 0) {
+            return cookieHeader;
+        }
+        String name = pair.substring(0, equal).trim();
+        StringBuilder kept = new StringBuilder();
+        if (cookieHeader != null && !cookieHeader.isEmpty()) {
+            for (String part : cookieHeader.split("; ")) {
+                int e = part.indexOf('=');
+                String partName = e >= 0 ? part.substring(0, e).trim() : part.trim();
+                if (!part.isEmpty() && !partName.equals(name)) {
+                    if (kept.length() > 0) {
+                        kept.append("; ");
+                    }
+                    kept.append(part);
+                }
+            }
+        }
+        return kept.length() == 0 ? pair : kept + "; " + pair;
+    }
+
+    /**
+     * 用原生 HTTP 请求一次 jwapp 页面，只收集响应里的 Set-Cookie（_WEU 等）写回 WebView。
+     * 不跟随跳转到 authserver，因此不会消耗 CAS 票据、不会把门户会话踢掉。
+     */
+    private void warmupJwappNatively() {
+        if (jwappWarmupStarted) {
+            return;
+        }
+        jwappWarmupStarted = true;
+        final String baseUrl = "https://ehall.njxzc.edu.cn/jwapp/";
+        String cookie = CookieManager.getInstance().getCookie(baseUrl);
+        if (cookie == null || cookie.isEmpty()) {
+            cookie = CookieManager.getInstance().getCookie("https://ehall.njxzc.edu.cn/");
+        }
+        final String initialCookie = cookie == null ? "" : cookie;
+        new Thread(() -> {
+            final List<String> captured = new ArrayList<>();
+            String currentCookie = initialCookie;
+            String currentUrl = "https://ehall.njxzc.edu.cn/jwapp/sys/studentWdksapApp/"
+                    + "*default/index.do?campus_warmup=" + System.currentTimeMillis();
+            int status = -1;
+            try {
+                for (int step = 0; step < 3; step++) {
+                    HttpURLConnection connection =
+                            (HttpURLConnection) new URL(currentUrl).openConnection();
+                    connection.setInstanceFollowRedirects(false);
+                    connection.setConnectTimeout(10000);
+                    connection.setReadTimeout(12000);
+                    connection.setRequestMethod("GET");
+                    connection.setRequestProperty("User-Agent", PORTAL_DESKTOP_UA);
+                    connection.setRequestProperty("Accept", "text/html,application/xhtml+xml,*/*");
+                    connection.setRequestProperty("Referer", "https://ehall.njxzc.edu.cn/xsnew/index.html");
+                    if (!currentCookie.isEmpty()) {
+                        connection.setRequestProperty("Cookie", currentCookie);
+                    }
+                    status = connection.getResponseCode();
+                    Map<String, List<String>> headers = connection.getHeaderFields();
+                    if (headers != null) {
+                        for (Map.Entry<String, List<String>> entry : headers.entrySet()) {
+                            if (entry.getKey() != null
+                                    && entry.getKey().equalsIgnoreCase("Set-Cookie")
+                                    && entry.getValue() != null) {
+                                for (String value : entry.getValue()) {
+                                    captured.add(value);
+                                    currentCookie = mergeSetCookie(currentCookie, value);
+                                }
+                            }
+                        }
+                    }
+                    String location = connection.getHeaderField("Location");
+                    connection.disconnect();
+                    if (status >= 300 && status < 400 && location != null) {
+                        String next = new URL(new URL(currentUrl), location).toString();
+                        String host = Uri.parse(next).getHost();
+                        if (host != null && host.contains("authserver")) {
+                            // 需要 CAS：放弃，绝不向 authserver 发请求
+                            break;
+                        }
+                        currentUrl = next;
+                        continue;
+                    }
+                    break;
+                }
+            } catch (Exception error) {
+                Log.i("NXXSJHB", "native jwapp warmup failed: " + error.getMessage());
+            }
+            final int finalStatus = status;
+            runOnUiThread(() -> {
+                try {
+                    for (String value : captured) {
+                        CookieManager.getInstance().setCookie(baseUrl, value);
+                    }
+                    CookieManager.getInstance().flush();
+                } catch (Exception ignored) {
+                }
+                Log.i("NXXSJHB", "native jwapp warmup status=" + finalStatus
+                        + " setCookies=" + captured.size());
+                mainHandler.postDelayed(() -> {
+                    try {
+                        saveSessionCookieSnapshot();
+                    } catch (Exception ignored) {
+                    }
+                }, 800);
+            });
         }).start();
     }
 
