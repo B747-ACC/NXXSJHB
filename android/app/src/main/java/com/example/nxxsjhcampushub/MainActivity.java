@@ -1171,12 +1171,12 @@ public class MainActivity extends Activity {
                         if (jwappFitScript != null && !jwappFitScript.isEmpty()) {
                             webView.evaluateJavascript(jwappFitScript, null);
                         }
-                        // 不再在工作台加载时无条件预热 jwapp：鸿蒙端也没有这一步，
-                        // 且实测 /serviceShow 的 grantData 与 _WEU 无关。
-                        // 但鸿蒙端在服务点击前会有一次页面级 jwapp 预热（隐藏 iframe 加载 studentWdksapApp），
-                        // 由页面 JS 建立服务端 jwapp 会话（并使 /serviceShow 返回带 gid 的 grantData）。
-                        if (url != null && url.contains("/xsnew/index.html")) {
-                            injectJwappPageWarmup();
+                        // 与鸿蒙端一致：离开认证页后立即刷新考试数据。
+                        // 考试接口返回 403 时，用 iframe 预热（走刚登录的新票据）建立 jwapp SSO；
+                        // 没有这一步，/serviceShow 会返回空的 grantData，服务拿不到 gid。
+                        if (sawAuthPage) {
+                            sawAuthPage = false;
+                            startExamFetch(true);
                         }
                     }
                     // 主动落盘 Cookie，避免切后台/被杀后登录态丢失导致点服务重新登录
@@ -2295,9 +2295,10 @@ public class MainActivity extends Activity {
                 boolean needsWarmup = "LOGIN_REQUIRED".equals(message)
                         || message.startsWith("HTTP 403");
                 if (allowWarmup && needsWarmup) {
-                    // 仅在 jwapp 会话缺失（接口返回未登录/403）时预热；预热走原生 HTTP，不碰 CAS
+                    // 与鸿蒙端一致：jwapp 会话缺失（接口 403）时，在门户页注入隐藏 iframe 走统一认证
+                    // 建立 jwapp SSO；刚登录时票据是新的，这一步才能成功（旧票据会踢掉 ehall 会话）。
                     runOnUiThread(() -> {
-                        warmupJwappNatively();
+                        injectJwappWarmup();
                         mainHandler.postDelayed(() -> startExamFetch(false), 6000);
                     });
                 } else {
