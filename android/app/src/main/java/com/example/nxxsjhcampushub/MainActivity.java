@@ -104,6 +104,7 @@ public class MainActivity extends Activity {
 
     private final WebView[] webViews = new WebView[TAB_LABELS.length];
     private final TextView[] tabViews = new TextView[TAB_LABELS.length];
+    private final View[] tabIndicators = new View[TAB_LABELS.length];
     private final View[] tabRoots = new View[TAB_LABELS.length];
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final StringBuilder consoleLog = new StringBuilder();
@@ -233,31 +234,40 @@ public class MainActivity extends Activity {
         column.addView(content, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        View divider = new View(this);
-        divider.setBackgroundColor(Color.rgb(229, 231, 235));
-        column.addView(divider, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 1));
-
+        // 底部 tab 栏与鸿蒙版一致：白色、高 62dp；文字 14sp，选中 #0B57D0 + Medium，
+        // 未选中 #6B7280 + Regular；选中项文字下方 18x2dp 的蓝色短下划线。
         LinearLayout navigation = new LinearLayout(this);
         navigation.setOrientation(LinearLayout.HORIZONTAL);
         navigation.setBackgroundColor(Color.WHITE);
-        navigation.setPadding(4, 4, 4, 6);
+        navigation.setPadding(0, 0, 0, 0);
         column.addView(navigation, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(62)));
 
         for (int i = 0; i < TAB_LABELS.length; i++) {
             final int index = i;
+            LinearLayout tabBox = new LinearLayout(this);
+            tabBox.setOrientation(LinearLayout.VERTICAL);
+            tabBox.setGravity(Gravity.CENTER);
+            tabBox.setOnClickListener(v -> onTabClicked(index));
+
             TextView tab = new TextView(this);
             tab.setText(TAB_LABELS[i]);
             tab.setGravity(Gravity.CENTER);
-            tab.setTextSize(24);
-            tab.setAutoSizeTextTypeUniformWithConfiguration(20, 24, 1,
-                    android.util.TypedValue.COMPLEX_UNIT_SP);
-            tab.setPadding(2, 12, 2, 12);
-            tab.setOnClickListener(v -> onTabClicked(index));
+            tab.setTextSize(14);
+            tab.setIncludeFontPadding(false);
             tabViews[i] = tab;
-            navigation.addView(tab, new LinearLayout.LayoutParams(
-                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            tabBox.addView(tab, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+            View indicator = new View(this);
+            indicator.setBackgroundColor(Color.parseColor("#0B57D0"));
+            LinearLayout.LayoutParams indicatorParams = new LinearLayout.LayoutParams(dp(18), dp(2));
+            indicatorParams.topMargin = dp(6);
+            tabBox.addView(indicator, indicatorParams);
+            tabIndicators[i] = indicator;
+
+            navigation.addView(tabBox, new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
         }
 
         for (int i = 0; i < TAB_LABELS.length; i++) {
@@ -1699,8 +1709,11 @@ public class MainActivity extends Activity {
             boolean selected = i == index;
             View root = tabRoots[i] != null ? tabRoots[i] : webViews[i];
             root.setVisibility(selected ? View.VISIBLE : View.GONE);
-            tabViews[i].setTextColor(selected ? Color.rgb(11, 87, 208) : Color.rgb(75, 85, 99));
-            tabViews[i].setTypeface(null, selected ? Typeface.BOLD : Typeface.NORMAL);
+            tabViews[i].setTextColor(selected ? Color.parseColor("#0B57D0") : Color.parseColor("#6B7280"));
+            tabViews[i].setTypeface(
+                    selected ? Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                            : Typeface.create("sans-serif", Typeface.NORMAL));
+            tabIndicators[i].setVisibility(selected ? View.VISIBLE : View.INVISIBLE);
         }
         if (portalErrorView != null) {
             portalErrorView.setVisibility(index == 1 && portalLoadFailed ? View.VISIBLE : View.GONE);
