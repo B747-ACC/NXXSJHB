@@ -114,7 +114,11 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        PDFBoxResourceLoader.init(getApplicationContext());
+        try {
+            PDFBoxResourceLoader.init(getApplicationContext());
+        } catch (Throwable error) {
+            appendLog("[pdf] resource loader init failed: " + error.getMessage());
+        }
         getWindow().setStatusBarColor(Color.WHITE);
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
 

@@ -268,6 +268,12 @@ public final class SchoolCalendarParser {
                 }
             }
             if (!weekLabel.isEmpty()) {
+                // PDF text includes the weekday header "一 二 三 四 五 六 日" before
+                // the first real week row; it has no day number and must be skipped.
+                if ("一".equals(weekLabel) && remainder.contains("二")
+                        && !Pattern.compile("\\d").matcher(remainder).find()) {
+                    continue;
+                }
                 if (haveCurrent) {
                     weekRows.add(currentContent);
                 }
