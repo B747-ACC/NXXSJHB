@@ -2417,6 +2417,8 @@ public class MainActivity extends Activity {
                     } catch (Exception ignored) {
                     }
                 }, 800);
+                // 注意：不要再加载 jwapp 隐藏 iframe（会走 CAS 跳转、把 ehall 会话踢掉），
+                // 这里只做原生 HTTP 预热 + Set-Cookie 写回，保证登录态不被破坏。
             });
         }).start();
     }
