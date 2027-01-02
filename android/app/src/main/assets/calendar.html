@@ -5,104 +5,227 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>日历</title>
 <style>
-:root{--blue:#0B57D0;--text:#1F2937;--muted:#6B7280;--bg:#F5F6F8;--line:#E5E7EB;--soft:#EDF3FF}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;color:var(--text);padding-bottom:20px}
-header{background:white;padding:14px 16px 12px;border-bottom:1px solid var(--line);display:flex;align-items:flex-start}
-header .head{flex:1}h1{margin:0;font-size:21px}header p{margin:4px 0 0;color:var(--muted);font-size:12px}
-.sync{background:var(--soft);color:var(--blue);border:0;border-radius:10px;padding:9px 12px;font-size:13px}
-main{padding:12px 16px}
-.panel{background:white;border-radius:14px;padding:12px;margin-bottom:12px;box-shadow:0 1px 2px rgba(0,0,0,.03)}
-.month-row{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
-.month-title{font-size:16px;font-weight:600}
-.nav{display:flex;gap:6px}.nav button{border:0;background:var(--soft);color:var(--blue);border-radius:8px;padding:6px 9px;font-size:13px}
-.weekdays,.grid{display:grid;grid-template-columns:repeat(7,1fr);gap:2px}
-.weekdays div{text-align:center;font-size:11px;color:#9CA3AF;padding:6px 0}
-.day{min-height:44px;border-radius:9px;position:relative;text-align:center;padding-top:9px;font-size:13px;color:#374151;cursor:pointer}
-.day.empty{color:transparent;pointer-events:none}
-.day.today{background:var(--soft);color:var(--blue);font-weight:700}
-.day.selected{outline:2px solid var(--blue);color:var(--blue);font-weight:700}
-.day .dot{width:5px;height:5px;border-radius:50%;background:var(--blue);position:absolute;left:50%;bottom:6px;transform:translateX(-50%)}
-.day .dot.imp{background:#F04438}.day .dot.exam{background:#6D28D9}
-.section-title{font-size:15px;font-weight:600;margin:2px 0 8px}
-.day-title{font-size:14px;font-weight:600;margin:2px 0 8px}
-.empty-tip{font-size:12px;color:var(--muted);padding:4px 0 8px}
-.event{padding:9px 10px;background:var(--bg);border-radius:10px;margin-bottom:7px;cursor:pointer}
-.event .et{font-size:14px;font-weight:600}
-.event .ed{font-size:12px;color:var(--muted);margin-top:4px;line-height:1.6;white-space:pre-wrap}
-.event .tag{font-size:11px;color:var(--blue);margin-left:6px;font-weight:400}
-.add{width:100%;height:44px;border:0;border-radius:11px;background:var(--blue);color:white;font-size:15px;font-weight:600;margin-top:4px}
-.modal{position:fixed;inset:0;background:rgba(17,24,39,.55);display:none;align-items:center;justify-content:center;padding:16px;z-index:20}
-.modal.open{display:flex}
-.sheet{background:white;border-radius:16px;width:100%;max-width:560px;padding:16px}
-.sheet h3{margin:0 0 12px;font-size:18px}
-label{display:block;font-size:12px;color:var(--muted);margin:10px 0 4px}
-input,textarea,select{width:100%;border:1px solid var(--line);border-radius:9px;padding:10px;font-size:14px;background:white;color:var(--text)}
-textarea{min-height:76px;resize:vertical}
-.actions{display:flex;gap:8px;margin-top:14px}.actions button{flex:1;height:42px;border-radius:9px;border:0;font-size:14px;font-weight:600}
-.primary{background:var(--blue);color:white}.ghost{background:var(--bg);color:#374151}.danger{background:#FEE2E2;color:#B91C1C}
-.hint{font-size:11px;color:#9CA3AF;line-height:1.7;margin-top:8px}
-.status{font-size:12px;color:var(--muted);margin-left:2px}
+:root{--blue:#0B57D0;--text:#1F2937;--muted:#6B7280;--bg:#F5F6F8;--line:#EEF1F5;--soft:#EDF3FF}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;color:var(--text);-webkit-tap-highlight-color:transparent}
+header{display:flex;align-items:center;padding:16px 16px 0}
+header .head{flex:1;min-width:0}
+h1{margin:0;font-size:22px;font-weight:700}
+header p{margin:4px 0 0;color:var(--muted);font-size:13px}
+.sync{height:34px;padding:0 14px;border:0;border-radius:17px;background:var(--soft);color:var(--blue);font-size:13px;flex:none}
+main{padding:16px;padding-bottom:24px}
+/* 当天详情（无卡片，直接位于灰底上） */
+.day-head{display:flex;align-items:flex-end;margin-top:16px}
+.day-title{font-size:18px;font-weight:700}
+.day-week{margin-left:8px;font-size:13px;color:var(--muted)}
+.empty-day{font-size:14px;color:var(--muted);padding:8px 0}
+.exam-card{margin-top:10px;background:#fff;border:1px solid #FDE7C2;border-radius:14px;padding:14px}
+.exam-top{display:flex;align-items:center;gap:8px}
+.pill{display:inline-block;border-radius:999px;padding:2px 8px;font-size:11px;line-height:1.5;flex:none}
+.pill.exam{background:#FFF7E6;color:#B45309;font-weight:500}
+.pill.green{background:#DCFCE7;color:#15803D;font-weight:500}
+.exam-week{font-size:12px;color:var(--muted)}
+.exam-date{margin-left:auto;font-size:13px;font-weight:500}
+.exam-course{margin-top:7px;font-size:17px;font-weight:500}
+.exam-line{margin-top:7px;font-size:13px;color:#4B5563}
+.exam-teacher{margin-top:7px;font-size:12px;color:#9CA3AF}
+.school-event{margin-top:10px;background:#F0FDF4;border:1px solid #DCFCE7;border-radius:12px;padding:12px}
+.school-event .row{display:flex;align-items:center;gap:8px}
+.school-event .title{font-size:14px;font-weight:500;flex:1;min-width:0}
+.school-event .note{margin-top:4px;font-size:12px;color:#4B5563;line-height:18px}
+.custom-row{display:flex;gap:10px;margin-top:10px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px}
+.custom-row .dot{width:8px;height:8px;border-radius:4px;margin-top:5px;flex:none}
+.custom-row .body{flex:1;min-width:0}
+.custom-row .title{font-size:15px;font-weight:500}
+.custom-row .note{margin-top:4px;font-size:12px;color:#4B5563;line-height:18px}
+/* 加载/错误 */
+.load-row{display:flex;align-items:center;gap:8px;margin-top:14px;font-size:13px;color:var(--muted)}
+.spinner{width:18px;height:18px;border:2px solid #E5E7EB;border-top-color:var(--blue);border-radius:50%;display:inline-block;animation:spin .9s linear infinite;flex:none}
+@keyframes spin{to{transform:rotate(360deg)}}
+.error-line{margin-top:14px;font-size:12px;color:#B45309;line-height:1.5}
+.error-row{display:flex;gap:10px;margin-top:10px}
+.btn-soft,.btn-primary{height:34px;padding:0 14px;border:0;border-radius:17px;font-size:13px}
+.btn-soft{background:var(--soft);color:var(--blue)}
+.btn-primary{background:var(--blue);color:#fff}
+/* 通用卡片 */
+.panel{background:#fff;border-radius:16px;padding:14px;margin-top:16px}
+/* 月份 */
+.month-row{display:flex;align-items:center}
+.circle{width:34px;height:34px;border:0;border-radius:17px;background:#F3F7FF;color:var(--blue);font-size:24px;line-height:32px;padding:0;flex:none}
+.month-title{font-size:17px;font-weight:500;margin:0 6px;white-space:nowrap}
+.today-btn{margin-left:auto;height:32px;padding:0 12px;border:0;border-radius:16px;background:var(--soft);color:var(--blue);font-size:12px;flex:none}
+.weekdays{display:grid;grid-template-columns:repeat(7,1fr);margin-top:4px}
+.weekdays div{text-align:center;font-size:12px;color:#9CA3AF}
+.grid{display:grid;grid-template-columns:repeat(7,1fr)}
+.day{height:46px;display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer}
+.day .num{display:flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:14px;font-size:15px}
+.day.selected .num{background:var(--blue);color:#fff;font-weight:700}
+.day.today:not(.selected) .num{border:1px solid var(--blue)}
+.day .dots{display:flex;gap:3px;height:8px;align-items:center}
+.day .dot{width:5px;height:5px;border-radius:3px}
+.legend{display:flex;gap:14px;margin-top:4px;font-size:11px;color:var(--muted)}
+.legend span{display:flex;align-items:center;gap:6px}
+.legend i{width:6px;height:6px;border-radius:3px;display:inline-block}
+/* 重要事件 */
+.card-head{display:flex;align-items:center}
+.card-title{font-size:16px;font-weight:700}
+.add-btn{margin-left:auto;height:30px;padding:0 12px;border:0;border-radius:15px;background:var(--blue);color:#fff;font-size:12px;flex:none}
+.important-empty{font-size:13px;color:var(--muted);padding:12px 0 10px}
+.important-row{display:flex;gap:10px;padding:8px 0;align-items:flex-start;cursor:pointer}
+.important-row .dot{width:8px;height:8px;border-radius:4px;margin-top:6px;flex:none}
+.important-row .body{flex:1;min-width:0}
+.important-row .top{display:flex;align-items:center;gap:6px}
+.important-row .title{font-size:14.5px;font-weight:500;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.important-row .pill{font-size:10px;padding:2px 7px}
+.important-row .note{font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:3px}
+.card-foot{display:flex;align-items:center;padding-top:4px}
+.fetched{font-size:11px;color:#9CA3AF}
+.see-all{margin-left:auto;font-size:12px;font-weight:500;color:var(--blue);cursor:pointer}
+/* 校历 */
+.school-card{border:1px solid #DCFCE7}
+.school-head{display:flex;align-items:center}
+.school-head .badge{font-size:13px;font-weight:500;color:#15803D;margin-left:6px;white-space:nowrap}
+.school-btn{margin-left:auto;height:30px;padding:0 12px;border:0;border-radius:15px;background:#ECFDF3;color:#15803D;font-size:12px;flex:none}
+.term-name{font-size:16px;font-weight:700;margin-top:8px}
+.term-range{font-size:12px;color:var(--muted);margin-top:4px}
+.term-note{font-size:12px;color:#4B5563;line-height:18px;margin-top:4px}
+.school-updated{font-size:11px;color:#9CA3AF;margin-top:6px}
+.footnote{font-size:11px;color:#9CA3AF;line-height:18px;margin-top:16px}
+/* 全部事件浮层 */
+.overlay{position:fixed;inset:0;display:none;z-index:30}
+.overlay.open{display:block}
+#allEvents{background:var(--bg);overflow-y:auto;padding:16px}
+.all-head{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+.all-back{width:36px;height:36px;border:0;border-radius:18px;background:var(--soft);color:var(--blue);font-size:26px;line-height:34px;padding:0;flex:none}
+.all-title{font-size:22px;font-weight:700;flex:1;min-width:0}
+.all-card{background:#fff;border-radius:16px;padding:4px 14px 14px}
+.all-empty{padding:20px 0;text-align:center}
+.all-empty-title{font-size:16px;font-weight:500}
+.all-empty-text{font-size:13px;color:var(--muted);margin-top:8px}
+.all-fetched{font-size:11px;color:#9CA3AF;margin-top:6px}
+/* 编辑器底部弹层 */
+#editor{background:rgba(16,24,40,.45);z-index:40}
+#editor.overlay.open{display:flex;align-items:flex-end;justify-content:center}
+.sheet{width:100%;max-width:560px;background:#fff;border-radius:26px 26px 0 0;padding:8px 20px 20px;max-height:92vh;overflow-y:auto}
+.handle{width:36px;height:4px;border-radius:2px;background:#E4E7EC;margin:0 auto 12px}
+.sheet-head{display:flex;align-items:center;margin-bottom:14px}
+.sheet-title{font-size:18px;font-weight:700;flex:1;min-width:0}
+.sheet-delete{font-size:13px;color:#D92D20;margin-right:14px;cursor:pointer;flex:none}
+.sheet-close{width:30px;height:30px;border-radius:15px;background:#F2F4F7;color:#667085;font-size:18px;display:flex;align-items:center;justify-content:center;cursor:pointer;flex:none}
+.label-row{display:flex;align-items:center;font-size:12px;font-weight:500;color:#667085;margin:13px 0 7px}
+.label-row .right{margin-left:auto;font-weight:400;color:#98A2B3}
+.field{width:100%;height:46px;border:0;border-radius:12px;background:#F6F8FB;padding:0 14px;font-size:15px;color:var(--text);outline:none;display:block}
+.field:focus{box-shadow:0 0 0 1.5px var(--blue)}
+textarea.field{height:84px;padding:12px;font-size:13px;color:#344054;resize:none;line-height:1.5}
+.field::placeholder{color:#98A2B3}
+.field-error{font-size:12px;color:#D92D20;margin-top:6px;min-height:0}
+.date-field{position:relative;display:flex;align-items:center;height:46px;padding:0 14px;background:#F6F8FB;border-radius:12px;font-size:15px;color:var(--text)}
+.date-field:focus-within{box-shadow:0 0 0 1.5px var(--blue)}
+.date-field .chev{margin-left:auto;font-size:18px;color:#98A2B3}
+.date-input{position:absolute;inset:0;width:100%;height:100%;opacity:0;border:0;padding:0;margin:0}
+.colors{display:flex;gap:8px;align-items:center}
+.swatch{width:36px;height:36px;border-radius:18px;background:#fff;border:2px solid transparent;padding:3px;display:flex;align-items:center;justify-content:center;cursor:pointer;flex:none}
+.swatch-inner{width:30px;height:30px;border-radius:15px;display:flex;align-items:center;justify-content:center;color:#fff;font-size:14px;font-weight:700}
+.swatch-check{display:none}
+.swatch.selected .swatch-check{display:inline}
+.save-btn{height:48px;width:100%;border:0;border-radius:24px;background:var(--blue);color:#fff;font-size:16px;font-weight:500;margin-top:16px}
 </style>
 </head>
 <body>
 <header>
-  <div class="head"><h1>日历</h1><p>校历 · 考试安排 · 重要事件</p></div>
-  <button class="sync" onclick="loadExams()">同步考试</button>
+  <div class="head"><h1>日历</h1><p>考试与校历</p></div>
+  <button class="sync" onclick="refreshAll()">刷新</button>
 </header>
 <main>
-  <div class="panel">
+  <div id="dayDetail">
+    <div class="day-head"><span class="day-title" id="dayTitle"></span><span class="day-week" id="dayWeek"></span></div>
+    <div id="dayCards"></div>
+  </div>
+  <div id="loadState"></div>
+
+  <div class="panel month-card">
     <div class="month-row">
+      <button class="circle" onclick="shiftMonth(-1)">‹</button>
       <div class="month-title" id="monthTitle"></div>
-      <div class="nav">
-        <button onclick="shiftMonth(-1)">上个月</button>
-        <button onclick="goToday()">今天</button>
-        <button onclick="shiftMonth(1)">下个月</button>
-      </div>
+      <button class="circle" onclick="shiftMonth(1)">›</button>
+      <button class="today-btn" onclick="goToday()">今天</button>
     </div>
     <div class="weekdays"><div>一</div><div>二</div><div>三</div><div>四</div><div>五</div><div>六</div><div>日</div></div>
     <div class="grid" id="grid"></div>
-  </div>
-
-  <div class="panel">
-    <div class="day-title" id="dayTitle"></div>
-    <div id="dayEvents"></div>
-    <div id="examStatus" class="status" style="margin-top:8px;display:none"></div>
-  </div>
-
-  <div class="panel">
-    <div class="section-title" id="schoolTitle">2026-2027学年校历 · 重要事件</div>
-    <div id="upcoming"></div>
-    <button class="add" onclick="openEditor()">＋ 添加重要事件</button>
-    <div class="hint">考试安排登录学校融合门户后读取；校历为学校官网 2026-2027 学年校历。校历和考试数据具体以学校通知为准。<span style="color:#0B57D0" onclick="native.openUrl('https://www.njxzc.edu.cn/7238/list.psp')">打开学校官网校历</span></div>
-  </div>
-</main>
-
-<div class="modal" id="editor">
-  <div class="sheet">
-    <h3 id="editorTitle">添加重要事件</h3>
-    <label>标题 *</label>
-    <input id="title" maxlength="40" placeholder="例如：高数期中考试">
-    <label>日期 *</label>
-    <input id="date" type="date">
-    <label>颜色</label>
-    <select id="color">
-      <option value="#0B57D0">蓝色</option><option value="#12B76A">绿色</option>
-      <option value="#F79009">橙色</option><option value="#F04438">红色</option>
-      <option value="#7A5AF8">紫色</option><option value="#06AED4">青色</option>
-    </select>
-    <label>备注</label>
-    <textarea id="note" maxlength="200" placeholder="可选"></textarea>
-    <div class="actions">
-      <button class="ghost" onclick="closeEditor()">取消</button>
-      <button class="primary" onclick="saveEditor()">保存</button>
-      <button class="danger" id="deleteBtn" onclick="deleteEditor()" style="display:none">删除</button>
+    <div class="legend">
+      <span><i style="background:#F59E0B"></i>考试</span>
+      <span><i style="background:#16A34A"></i>校历</span>
+      <span><i style="background:#7A5AF8"></i>自定义</span>
     </div>
   </div>
+
+  <div class="panel important-card">
+    <div class="card-head">
+      <span class="card-title">重要事件</span>
+      <button class="add-btn" onclick="openEditor()">＋ 添加</button>
+    </div>
+    <div id="importantPreview"></div>
+    <div class="card-foot">
+      <span class="fetched" id="fetchedLabel"></span>
+      <span class="see-all" id="seeAll"></span>
+    </div>
+  </div>
+
+  <div class="panel school-card">
+    <div class="school-head">
+      <span class="pill green">校历</span><span class="badge" id="schoolBadge"></span>
+      <button class="school-btn" onclick="openSchoolCalendar()">官网校历</button>
+    </div>
+    <div class="term-name" id="schoolTermName"></div>
+    <div class="term-range" id="schoolRange"></div>
+    <div class="term-note" id="schoolNote"></div>
+    <div class="school-updated" id="schoolUpdated"></div>
+  </div>
+
+  <div class="footnote" id="footnote"></div>
+</main>
+
+<div class="overlay" id="allEvents">
+  <div class="all-head">
+    <button class="all-back" onclick="closeAllEvents()">‹</button>
+    <div class="all-title">全部重要事件</div>
+    <button class="add-btn" onclick="openEditor()">＋ 添加</button>
+  </div>
+  <div class="all-card">
+    <div id="allList"></div>
+    <div class="all-fetched" id="allFetched"></div>
+  </div>
 </div>
+
+<div class="overlay" id="editor">
+  <div class="sheet">
+    <div class="handle"></div>
+    <div class="sheet-head">
+      <div class="sheet-title" id="editorTitle">添加重要事件</div>
+      <span class="sheet-delete" id="deleteBtn" style="display:none" onclick="deleteEditor()">删除</span>
+      <span class="sheet-close" onclick="closeEditor()">×</span>
+    </div>
+    <div class="label-row"><span>标题</span><span class="right">必填</span></div>
+    <input class="field" id="title" maxlength="40" placeholder="例如：英语四级报名截止" autocomplete="off">
+    <div class="field-error" id="titleError"></div>
+    <div class="label-row"><span>日期</span></div>
+    <label class="date-field">
+      <span id="dateLabel"></span><span class="chev">›</span>
+      <input class="date-input" type="date" id="dateInput">
+    </label>
+    <div class="label-row"><span>颜色</span><span class="right" id="colorName"></span></div>
+    <div class="colors" id="colors"></div>
+    <div class="label-row"><span>备注</span><span class="right" id="noteCount">0/200</span></div>
+    <textarea class="field" id="note" maxlength="200" placeholder="写点备注，比如需要带什么、在哪里集合…"></textarea>
+    <button class="save-btn" onclick="saveEditor()">保存</button>
+  </div>
+</div>
+
 <script>
+let SCHOOL_TITLE='2026-2027学年校历';
 let SCHOOL_TERMS=[
-  {id:'2026-2027-1',name:'2026-2027学年第一学期',start:'2026-09-07',end:'2027-01-15'},
-  {id:'2026-2027-2',name:'2026-2027学年第二学期',start:'2027-02-22',end:'2027-07-02'}
+  {id:'2026-2027-1',name:'2026-2027学年第一学期',start:'2026-09-07',end:'2027-01-15',weekCount:19},
+  {id:'2026-2027-2',name:'2026-2027学年第二学期',start:'2027-02-22',end:'2027-07-02',weekCount:19}
 ];
 let SCHOOL_EVENTS=[
   {id:'term1-register',date:'2026-09-05',endDate:'2026-09-06',title:'在校生报到',kind:'开学',note:'9月7日正式上课。'},
@@ -122,127 +245,383 @@ let SCHOOL_EVENTS=[
   {id:'dragon-boat-2027',date:'2027-06-09',endDate:'2027-06-09',title:'端午节',kind:'假期',note:'假期安排按学校通知执行。'},
   {id:'summer-vacation',date:'2027-07-03',endDate:'2027-09-05',title:'暑假',kind:'假期',note:'学生7月3日开始放暑假。'}
 ];
+let SCHOOL_VACATIONS=[],SCHOOL_OPENINGS=[],SCHOOL_FETCHED_LABEL='内置数据';
 const IMP_KEY='campus_important_events_v1';
+const COLORS=[
+  {value:'#0B57D0',name:'蓝色'},{value:'#12B76A',name:'绿色'},{value:'#F79009',name:'橙色'},
+  {value:'#F04438',name:'红色'},{value:'#7A5AF8',name:'紫色'},{value:'#06AED4',name:'青色'}
+];
 let monthBase=new Date();monthBase.setDate(1);
 let selectedDate=key(new Date());
-let important=[];let exams=[];let examStatus='';
-let editingId='';
+let important=[];let exams=[];
+let calendarLoading=false,calendarError='',fetchedLabel='';
+let editingId='',editorColor=COLORS[0].value;
 
 function pad(n){return n<10?'0'+n:''+n}
 function key(d){return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())}
 function parse(s){let p=s.split('-');return new Date(+p[0],+p[1]-1,+p[2])}
-function keyOfDate(s){return s.slice(0,10)}
-function loadImportant(){try{important=JSON.parse(localStorage.getItem(IMP_KEY)||'[]')}catch(e){important=[]}}
-function saveImportant(){localStorage.setItem(IMP_KEY,JSON.stringify(important))}
-function addDays(s){let d=parse(s);d.setDate(d.getDate()+1);return key(d)}
-function termAt(date){
-  for(const t of SCHOOL_TERMS){if(date>=t.start&&date<=t.end)return t;}
-  return null;
+function keyOfDate(s){return (s||'').slice(0,10)}
+function labelOfKey(s){const d=parse(s);return (d.getMonth()+1)+'月'+d.getDate()+'日'}
+function fullLabelOfKey(s){const d=parse(s);return d.getFullYear()+'年'+(d.getMonth()+1)+'月'+d.getDate()+'日'}
+function weekdayOfDate(d){return ['星期日','星期一','星期二','星期三','星期四','星期五','星期六'][d.getDay()]}
+function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;')}
+function fmtRange(a,b){return a.replace(/-/g,'.')+' - '+b.replace(/-/g,'.')}
+
+function rebuildSchoolPeriods(){
+  SCHOOL_VACATIONS=SCHOOL_EVENTS.filter(function(e){return e.kind==='假期'}).map(function(e){return {label:e.title,start:e.date,end:e.endDate||e.date,note:e.note||''}});
+  SCHOOL_OPENINGS=SCHOOL_EVENTS.filter(function(e){return e.kind==='开学'}).map(function(e){return {label:e.title,start:e.date,end:e.endDate||e.date,note:e.note||''}});
 }
-function allDayItems(date){
-  let out=[];
-  for(const e of SCHOOL_EVENTS){if(date>=e.date&&date<=e.endDate)out.push({type:'school',...e});}
-  for(const e of important){if(e.date===date)out.push({type:'important',tag:'重要事件',...e});}
-  for(const e of exams){if(keyOfDate(e.date)===date)out.push({type:'exam',tag:'考试',title:e.course||e.examName,note:[e.timeLabel,e.room?'地点：'+e.room:'',e.seat?'座位：'+e.seat:''].filter(Boolean).join(' · ')});}
-  return out;
+function schoolWeekOfDate(term,dateKey){
+  const diff=Math.round((parse(dateKey)-parse(term.start))/86400000);
+  let w=Math.floor(diff/7)+1;
+  if(term.weekCount){w=Math.max(1,Math.min(term.weekCount,w));}
+  return w;
 }
-function render(){
+function schoolSummary(dateKey){
+  const term=SCHOOL_TERMS.find(function(t){return dateKey>=t.start&&dateKey<=t.end});
+  if(term){return {termName:term.name,badge:'第'+schoolWeekOfDate(term,dateKey)+'周',range:fmtRange(term.start,term.end),note:'点击日期查看当天校历与考试安排。'};}
+  const opening=SCHOOL_OPENINGS.find(function(p){return dateKey>=p.start&&dateKey<=p.end});
+  if(opening){return {termName:SCHOOL_TITLE,badge:opening.label,range:fmtRange(opening.start,opening.end),note:opening.note||'开学报到安排，具体以学校通知为准。'};}
+  const vacation=SCHOOL_VACATIONS.find(function(p){return dateKey>=p.start&&dateKey<=p.end});
+  if(vacation){return {termName:SCHOOL_TITLE,badge:vacation.label,range:fmtRange(vacation.start,vacation.end),note:vacation.note||(vacation.label+'期间，具体安排以学校通知为准。')};}
+  return {termName:SCHOOL_TITLE,badge:'非教学周',range:'',note:'当前日期不在校历教学周内。'};
+}
+
+function examNoteOf(e){
+  return (e.dateLabel||keyOfDate(e.date))+' · '+(e.timeLabel||'')+' · '+(e.room||'地点待定')+(e.seat?' · 座位 '+e.seat:'');
+}
+function customNoteOf(e){
+  const note=(e.note||'').trim();
+  return labelOfKey(e.date)+(note?' · '+note:'');
+}
+function buildImportantItems(){
+  const items=[];
+  exams.forEach(function(e){
+    items.push({kind:'exam',id:e.id||(keyOfDate(e.date)+'_'+(e.course||'')),date:keyOfDate(e.date),
+      title:(e.course||e.examName||'考试'),note:examNoteOf(e),color:'#F59E0B',sortTime:e.timeLabel||'',createdAt:0,exam:e});
+  });
+  important.forEach(function(e){
+    items.push({kind:'custom',id:e.id,date:e.date,title:e.title,note:customNoteOf(e),color:e.color||'#0B57D0',
+      sortTime:'',createdAt:e.createdAt||0,custom:e});
+  });
+  items.sort(function(a,b){
+    if(a.date!==b.date)return a.date<b.date?-1:1;
+    if(a.kind!==b.kind)return a.kind==='exam'?-1:1;
+    if(a.kind==='exam'){if(a.sortTime!==b.sortTime)return a.sortTime<b.sortTime?-1:1;}
+    else if(a.createdAt!==b.createdAt)return a.createdAt-b.createdAt;
+    if(a.id===b.id)return 0;
+    return a.id<b.id?-1:1;
+  });
+  return items;
+}
+function importantRowHtml(item){
+  const dot='<span class="dot" style="background:'+esc(item.color)+'"></span>';
+  const pill=item.kind==='exam'?'<span class="pill exam">考试</span>':'';
+  return '<div class="important-row" data-kind="'+item.kind+'" data-date="'+esc(item.date)+'" data-id="'+esc(item.id)+'">'+dot+
+    '<div class="body"><div class="top"><span class="title">'+esc(item.title)+'</span>'+pill+'</div>'+
+    '<div class="note">'+esc(item.note)+'</div></div></div>';
+}
+
+function examCardHtml(e){
+  const date=keyOfDate(e.date);
+  const weekday=e.weekday||weekdayOfDate(parse(date));
+  const dateLabel=e.dateLabel||date;
+  const course=e.course||e.examName||'考试';
+  let h='<div class="exam-card"><div class="exam-top"><span class="pill exam">考试</span><span class="exam-week">'+esc(weekday)+
+    '</span><span class="exam-date">'+esc(dateLabel)+'</span></div><div class="exam-course">'+esc(course)+'</div>';
+  if(e.timeLabel)h+='<div class="exam-line">'+esc(e.timeLabel)+'</div>';
+  h+='<div class="exam-line">'+esc(e.room||'地点待定')+(e.seat?' · 座位 '+esc(e.seat):'')+'</div>';
+  if(e.teacher)h+='<div class="exam-teacher">监考/教师：'+esc(e.teacher)+'</div>';
+  return h+'</div>';
+}
+function customRowHtml(e){
+  return '<div class="custom-row" data-id="'+esc(e.id)+'"><span class="dot" style="background:'+esc(e.color||'#0B57D0')+'"></span>'+
+    '<div class="body"><div class="title">'+esc(e.title)+'</div>'+(e.note?'<div class="note">'+esc(e.note)+'</div>':'')+'</div></div>';
+}
+function schoolEventHtml(e){
+  return '<div class="school-event"><div class="row"><span class="pill green">'+esc(e.kind||'校历')+'</span>'+
+    '<span class="title">'+esc(e.title)+'</span></div>'+(e.note?'<div class="note">'+esc(e.note)+'</div>':'')+'</div>';
+}
+
+function loadImportant(){
+  try{important=JSON.parse(localStorage.getItem(IMP_KEY)||'[]');}catch(e){important=[];}
+  if(!Array.isArray(important))important=[];
+}
+function saveImportant(){try{localStorage.setItem(IMP_KEY,JSON.stringify(important));}catch(e){}}
+
+function renderMonth(){
   const y=monthBase.getFullYear(),m=monthBase.getMonth();
-  const monthTitle=document.getElementById('monthTitle');
-  monthTitle.textContent=y+'年'+(m+1)+'月';
-  const grid=document.getElementById('grid');grid.innerHTML='';
-  const first=new Date(y,m,1);let offset=(first.getDay()+6)%7;
+  document.getElementById('monthTitle').textContent=y+'年'+(m+1)+'月';
+  const grid=document.getElementById('grid');
+  const first=new Date(y,m,1);const offset=(first.getDay()+6)%7;
   const daysIn=new Date(y,m+1,0).getDate();
-  for(let i=0;i<offset;i++){let d=document.createElement('div');d.className='day empty';grid.appendChild(d);}
   const today=key(new Date());
+  let html='';
+  for(let i=0;i<offset;i++)html+='<div class="day"></div>';
   for(let day=1;day<=daysIn;day++){
-    const d=key(new Date(y,m,day));const div=document.createElement('div');div.className='day';
-    if(d===today)div.classList.add('today');if(d===selectedDate)div.classList.add('selected');
-    div.textContent=day;
-    const items=allDayItems(d);
-    if(items.length){
-      const dot=document.createElement('span');dot.className='dot'+(items.some(x=>x.type==='important')?' imp':'')+(items.some(x=>x.type==='exam')?' exam':'');div.appendChild(dot);
-    }
-    div.onclick=()=>{selectedDate=d;render();};
-    grid.appendChild(div);
+    const d=key(new Date(y,m,day));
+    let dots='';
+    if(exams.some(function(e){return keyOfDate(e.date)===d}))dots+='<span class="dot" style="background:#F59E0B"></span>';
+    if(SCHOOL_EVENTS.some(function(e){return d>=e.date&&d<=(e.endDate||e.date)}))dots+='<span class="dot" style="background:#16A34A"></span>';
+    important.filter(function(e){return e.date===d}).forEach(function(e){dots+='<span class="dot" style="background:'+esc(e.color||'#0B57D0')+'"></span>';});
+    let cls='day'+(d===selectedDate?' selected':'')+(d===today?' today':'');
+    html+='<div class="'+cls+'" data-date="'+d+'"><span class="num">'+day+'</span><span class="dots">'+dots+'</span></div>';
   }
-  const dayTitle=document.getElementById('dayTitle');
-  const term=termAt(selectedDate);
-  const dd=parse(selectedDate);const wd='星期'+'日一二三四五六'[dd.getDay()];
-  dayTitle.textContent=selectedDate+' '+wd+(term?' · '+term.name:'');
-  const list=document.getElementById('dayEvents');list.innerHTML='';
-  const items=allDayItems(selectedDate);
-  if(!items.length){list.innerHTML='<div class="empty-tip">当天没有考试或重要事件</div>';}
-  items.forEach(item=>{
-    const div=document.createElement('div');div.className='event';
-    const t=document.createElement('div');t.className='et';t.textContent=item.title;
-    if(item.tag){const tag=document.createElement('span');tag.className='tag';tag.textContent=item.tag;t.appendChild(tag);}
-    const d=document.createElement('div');d.className='ed';d.textContent=[item.date+(item.endDate&&item.endDate!==item.date?' 至 '+item.endDate:''),item.kind||'',item.note||''].filter(Boolean).join(' · ');
-    div.appendChild(t);div.appendChild(d);
-    if(item.type==='important'){div.onclick=()=>editEvent(item.id);}
-    list.appendChild(div);
-  });
-  const examStatusEl=document.getElementById('examStatus');
-  if(examStatusEl){examStatusEl.textContent=examStatus;examStatusEl.style.display=examStatus?'block':'none';}
-  renderUpcoming();
+  grid.innerHTML=html;
 }
-function renderUpcoming(){
-  const box=document.getElementById('upcoming');box.innerHTML='';
-  const start=new Date();start.setHours(0,0,0,0);
-  const future=[];
-  for(const e of SCHOOL_EVENTS){if(parse(e.endDate||e.date)>=start)future.push({date:e.date,title:e.title,note:e.note,tag:e.kind,type:'school'});}
-  for(const e of important){if(parse(e.date)>=start)future.push({date:e.date,title:e.title,note:e.note,tag:'重要事件',type:'important'});}
-  for(const e of exams){if(parse(keyOfDate(e.date))>=start)future.push({date:keyOfDate(e.date),title:e.course||e.examName,note:e.timeLabel+' '+(e.room||''),tag:'考试',type:'exam'});}
-  future.sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0);
-  if(!future.length){box.innerHTML='<div class="empty-tip">暂无即将到来的重要事件</div>';}
-  future.slice(0,20).forEach(item=>{
-    const div=document.createElement('div');div.className='event';
-    const t=document.createElement('div');t.className='et';t.textContent=item.title;
-    if(item.tag){const tag=document.createElement('span');tag.className='tag';tag.textContent=item.tag;t.appendChild(tag);}
-    const d=document.createElement('div');d.className='ed';d.textContent=item.date+(item.note?' · '+item.note:'');
-    div.appendChild(t);div.appendChild(d);box.appendChild(div);
-  });
+
+function renderDay(){
+  document.getElementById('dayTitle').textContent=labelOfKey(selectedDate);
+  document.getElementById('dayWeek').textContent=weekdayOfDate(parse(selectedDate));
+  const dayExams=exams.filter(function(e){return keyOfDate(e.date)===selectedDate})
+    .sort(function(a,b){return (a.timeLabel||'')<(b.timeLabel||'')?-1:((a.timeLabel||'')>(b.timeLabel||'')?1:0)});
+  const dayCustom=important.filter(function(e){return e.date===selectedDate})
+    .sort(function(a,b){return (a.createdAt||0)-(b.createdAt||0)});
+  const daySchool=SCHOOL_EVENTS.filter(function(e){return selectedDate>=e.date&&selectedDate<=(e.endDate||e.date)});
+  let html='';
+  if(!dayExams.length&&!dayCustom.length&&!daySchool.length){html+='<div class="empty-day">当天没有安排</div>';}
+  else if(!dayExams.length&&!dayCustom.length){html+='<div class="empty-day">当天没有考试或重要事件</div>';}
+  dayExams.forEach(function(e){html+=examCardHtml(e)});
+  dayCustom.forEach(function(e){html+=customRowHtml(e)});
+  daySchool.forEach(function(e){html+=schoolEventHtml(e)});
+  document.getElementById('dayCards').innerHTML=html;
 }
-function shiftMonth(delta){monthBase.setMonth(monthBase.getMonth()+delta);render();}
-function goToday(){monthBase=new Date();monthBase.setDate(1);selectedDate=key(new Date());render();}
-function openEditor(date){editingId='';document.getElementById('editorTitle').textContent='添加重要事件';document.getElementById('title').value='';document.getElementById('date').value=date||selectedDate;document.getElementById('note').value='';document.getElementById('color').value='#0B57D0';document.getElementById('deleteBtn').style.display='none';document.getElementById('editor').classList.add('open');}
-function editEvent(id){const e=important.find(x=>x.id===id);if(!e)return;editingId=id;document.getElementById('editorTitle').textContent='编辑重要事件';document.getElementById('title').value=e.title;document.getElementById('date').value=e.date;document.getElementById('note').value=e.note||'';document.getElementById('color').value=e.color||'#0B57D0';document.getElementById('deleteBtn').style.display='block';document.getElementById('editor').classList.add('open');}
-function closeEditor(){document.getElementById('editor').classList.remove('open');}
-function saveEditor(){
-  const title=document.getElementById('title').value.trim(),date=document.getElementById('date').value,note=document.getElementById('note').value.trim(),color=document.getElementById('color').value;
-  if(!title||!date){native.toast('请填写标题和日期');return;}
-  if(editingId){const e=important.find(x=>x.id===editingId);if(e){e.title=title;e.date=date;e.note=note;e.color=color;}}
-  else{important.push({id:'ev'+Date.now(),title,date,note,color});}
-  saveImportant();closeEditor();selectedDate=date;monthBase=parse(date);monthBase.setDate(1);render();
+
+function renderLoadState(){
+  let html='';
+  if(calendarLoading&&exams.length===0){html+='<div class="load-row"><span class="spinner"></span>正在读取考试安排…</div>';}
+  if(calendarError){
+    html+='<div class="error-line">'+esc(calendarError)+'</div>';
+    html+='<div class="error-row"><button class="btn-soft" onclick="loadExams()">重试</button>';
+    if(/门户|登录/.test(calendarError))html+='<button class="btn-primary" onclick="goPortal()">去门户登录</button>';
+    html+='</div>';
+  }
+  document.getElementById('loadState').innerHTML=html;
 }
-function deleteEditor(){if(!editingId)return;important=important.filter(x=>x.id!==editingId);saveImportant();closeEditor();render();}
-function loadImportantOnce(){loadImportant();render();}
+
+function renderImportant(){
+  const items=buildImportantItems();
+  const today=key(new Date());
+  const upcoming=items.filter(function(it){return it.date>=today});
+  const preview=upcoming.slice(0,3);
+  const host=document.getElementById('importantPreview');
+  if(!preview.length){
+    host.innerHTML='<div class="important-empty">'+(items.length>0?'暂无即将到来的重要事件':'还没有重要事件，点“添加”记一件吧。')+'</div>';
+  }else{
+    host.innerHTML=preview.map(importantRowHtml).join('');
+  }
+  document.getElementById('fetchedLabel').textContent=fetchedLabel?('考试数据更新于 '+fetchedLabel):'';
+  const see=document.getElementById('seeAll');
+  if(items.length>0){see.textContent='查看全部 '+items.length+' 个 ›';see.style.display='';}
+  else{see.style.display='none';}
+}
+
+function renderSchool(){
+  const s=schoolSummary(selectedDate);
+  document.getElementById('schoolBadge').textContent=s.badge;
+  document.getElementById('schoolTermName').textContent=s.termName;
+  document.getElementById('schoolRange').textContent=s.range;
+  document.getElementById('schoolNote').textContent=s.note;
+  document.getElementById('schoolUpdated').textContent='校历数据：'+SCHOOL_FETCHED_LABEL;
+  document.getElementById('footnote').textContent='校历来自学校官网《'+SCHOOL_TITLE+'》'+
+    (SCHOOL_FETCHED_LABEL&&SCHOOL_FETCHED_LABEL!=='内置数据'?'（'+SCHOOL_FETCHED_LABEL+' 自动更新）':'')+
+    '，考试数据来自学校《我的考试安排》，具体以学校通知为准。';
+}
+
+function renderAllEvents(){
+  const items=buildImportantItems();
+  const list=document.getElementById('allList');
+  if(!items.length){
+    list.innerHTML='<div class="all-empty"><div class="all-empty-title">还没有重要事件</div><div class="all-empty-text">点右上角“＋ 添加”，记下考试以外的安排。</div></div>';
+  }else{
+    list.innerHTML=items.map(importantRowHtml).join('');
+  }
+  document.getElementById('allFetched').textContent=fetchedLabel?('考试数据更新于 '+fetchedLabel):'';
+}
+
+function render(){
+  renderMonth();
+  renderDay();
+  renderLoadState();
+  renderImportant();
+  renderSchool();
+  if(document.getElementById('allEvents').classList.contains('open'))renderAllEvents();
+}
+
+function shiftMonth(delta){
+  monthBase.setDate(1);
+  monthBase.setMonth(monthBase.getMonth()+delta);
+  renderMonth();
+}
+function goToday(){
+  monthBase=new Date();monthBase.setDate(1);selectedDate=key(new Date());render();
+}
+function refreshAll(){
+  loadExams();
+  try{native.loadSchoolCalendar();}catch(e){}
+}
 function loadExams(){
-  exams=[];examStatus='正在读取考试安排…';render();
-  try{native.loadExams();}catch(e){examStatus='无法读取考试安排';render();}
+  calendarLoading=true;calendarError='';renderLoadState();
+  try{native.loadExams();}catch(e){calendarLoading=false;calendarError='无法读取考试安排';renderLoadState();}
 }
+function goPortal(){
+  try{if(native.openPortal)native.openPortal();}catch(e){}
+}
+function handleImportantClick(kind,date,id){
+  if(kind==='exam'){
+    selectedDate=date;monthBase=parse(date);monthBase.setDate(1);
+    if(document.getElementById('allEvents').classList.contains('open'))closeAllEvents();
+    render();
+  }else{
+    const e=important.find(function(x){return x.id===id});
+    if(e)openEditor(e);
+  }
+}
+function openAllEvents(){
+  document.getElementById('allEvents').classList.add('open');
+  document.getElementById('allEvents').scrollTop=0;
+  renderAllEvents();
+}
+function closeAllEvents(){
+  document.getElementById('allEvents').classList.remove('open');
+}
+function openEditor(ev){
+  editingId=ev&&ev.id?ev.id:'';
+  const title=ev?ev.title:'';
+  const date=ev?ev.date:selectedDate;
+  const note=ev?(ev.note||''):'';
+  editorColor=ev&&ev.color?ev.color:COLORS[0].value;
+  document.getElementById('editorTitle').textContent=editingId?'编辑重要事件':'添加重要事件';
+  document.getElementById('title').value=title;
+  document.getElementById('titleError').textContent='';
+  document.getElementById('note').value=note;
+  document.getElementById('noteCount').textContent=note.length+'/200';
+  document.getElementById('dateInput').value=date;
+  updateDateLabel();
+  updateColorUI();
+  document.getElementById('deleteBtn').style.display=editingId?'block':'none';
+  document.getElementById('editor').classList.add('open');
+  setTimeout(function(){try{document.getElementById('title').focus();}catch(e){}},100);
+}
+function closeEditor(){
+  document.getElementById('editor').classList.remove('open');
+}
+function updateDateLabel(){
+  const v=document.getElementById('dateInput').value;
+  document.getElementById('dateLabel').textContent=v?(fullLabelOfKey(v)+' · '+weekdayOfDate(parse(v))):'请选择日期';
+}
+function updateColorUI(){
+  document.getElementById('colorName').textContent=(COLORS.find(function(c){return c.value===editorColor})||COLORS[0]).name;
+  const swatches=document.querySelectorAll('#colors .swatch');
+  for(let i=0;i<swatches.length;i++){
+    const on=swatches[i].dataset.color===editorColor;
+    swatches[i].classList.toggle('selected',on);
+    swatches[i].style.borderColor=on?swatches[i].dataset.color:'transparent';
+  }
+}
+function saveEditor(){
+  const title=document.getElementById('title').value.trim();
+  const date=document.getElementById('dateInput').value;
+  const note=document.getElementById('note').value.trim();
+  if(!title){
+    document.getElementById('titleError').textContent='请填写标题';
+    try{document.getElementById('title').focus();}catch(e){}
+    return;
+  }
+  if(!date){
+    document.getElementById('titleError').textContent='请选择日期';
+    return;
+  }
+  if(editingId){
+    const e=important.find(function(x){return x.id===editingId});
+    if(e){e.title=title;e.date=date;e.note=note;e.color=editorColor;}
+  }else{
+    important.push({id:'ev'+Date.now(),title:title,date:date,note:note,color:editorColor,createdAt:Date.now()});
+  }
+  saveImportant();closeEditor();
+  selectedDate=date;monthBase=parse(date);monthBase.setDate(1);render();
+}
+function deleteEditor(){
+  if(!editingId)return;
+  if(!confirm('确定删除这个重要事件吗？'))return;
+  important=important.filter(function(x){return x.id!==editingId});
+  saveImportant();closeEditor();render();
+}
+
+function buildColorSwatches(){
+  const host=document.getElementById('colors');host.innerHTML='';
+  COLORS.forEach(function(c){
+    const b=document.createElement('button');
+    b.type='button';b.className='swatch';b.dataset.color=c.value;
+    b.innerHTML='<span class="swatch-inner" style="background:'+c.value+'"><span class="swatch-check">✓</span></span>';
+    b.addEventListener('click',function(){editorColor=c.value;updateColorUI();});
+    host.appendChild(b);
+  });
+}
+
 window.onExams=function(json,message){
+  calendarLoading=false;
   try{exams=JSON.parse(json||'[]');}catch(e){exams=[];}
-  examStatus=message||'';
+  if(!Array.isArray(exams))exams=[];
+  const msg=message||'';
+  if(/登录|失败/.test(msg)){calendarError=msg;fetchedLabel='';}
+  else{calendarError='';const d=new Date();fetchedLabel=pad(d.getHours())+':'+pad(d.getMinutes());}
   render();
 };
 window.onSchoolCalendar=function(json,success){
-  if(!success){return;}
+  if(!success)return;
   try{
-    var data=JSON.parse(json||'{}');
-    if(!data.title){return;}
-    document.getElementById('schoolTitle').textContent=data.title+' · 重要事件';
-    // 当前学年使用内置的精确日期；换学年时采用官网 PDF 解析结果。
-    if(data.title!=='2026-2027学年校历' && data.terms && data.events){
-      SCHOOL_TERMS=data.terms;
-      SCHOOL_EVENTS=data.events;
-      render();
-    }
+    const data=JSON.parse(json||'{}');
+    if(!data.title)return;
+    SCHOOL_TITLE=data.title;
+    // 当前学年使用内置的精确日期；换学年时采用官网解析结果。
+    if(data.title!=='2026-2027学年校历'&&data.terms&&data.events){SCHOOL_TERMS=data.terms;SCHOOL_EVENTS=data.events;}
+    rebuildSchoolPeriods();
+    if(data.vacations&&data.vacations.length)SCHOOL_VACATIONS=data.vacations;
+    if(data.openings&&data.openings.length)SCHOOL_OPENINGS=data.openings;
+    SCHOOL_FETCHED_LABEL=data.fetchedLabel||'内置数据';
+    render();
   }catch(e){}
 };
+function openSchoolCalendar(){
+  try{native.openUrl('https://www.njxzc.edu.cn/7238/list.psp');}catch(e){}
+}
+
 document.addEventListener('DOMContentLoaded',function(){
-  loadImportant();render();loadExams();
+  loadImportant();rebuildSchoolPeriods();buildColorSwatches();render();
+  loadExams();
   try{native.loadSchoolCalendar();}catch(e){}
+
+  document.getElementById('grid').addEventListener('click',function(e){
+    const cell=e.target.closest('.day');
+    if(cell&&cell.dataset.date){selectedDate=cell.dataset.date;render();}
+  });
+  document.getElementById('dayCards').addEventListener('click',function(e){
+    const row=e.target.closest('.custom-row');
+    if(row){
+      const ev=important.find(function(x){return x.id===row.dataset.id});
+      if(ev)openEditor(ev);
+    }
+  });
+  document.getElementById('importantPreview').addEventListener('click',function(e){
+    const row=e.target.closest('.important-row');
+    if(row)handleImportantClick(row.dataset.kind,row.dataset.date,row.dataset.id);
+  });
+  document.getElementById('allList').addEventListener('click',function(e){
+    const row=e.target.closest('.important-row');
+    if(row)handleImportantClick(row.dataset.kind,row.dataset.date,row.dataset.id);
+  });
+  document.getElementById('seeAll').addEventListener('click',openAllEvents);
+  document.getElementById('dateInput').addEventListener('change',updateDateLabel);
+  document.getElementById('title').addEventListener('input',function(){
+    document.getElementById('titleError').textContent='';
+  });
+  document.getElementById('note').addEventListener('input',function(){
+    document.getElementById('noteCount').textContent=this.value.length+'/200';
+  });
+  document.getElementById('editor').addEventListener('click',function(e){
+    if(e.target===this)closeEditor();
+  });
 });
 </script>
 </body>

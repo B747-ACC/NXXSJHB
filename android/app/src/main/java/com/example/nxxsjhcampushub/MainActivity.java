@@ -1934,6 +1934,11 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void openPortal() {
+            runOnUiThread(() -> onTabClicked(1));
+        }
+
+        @JavascriptInterface
         public void loadSchoolCalendar() {
             runOnUiThread(() -> new Thread(() -> {
                 try {
