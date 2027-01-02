@@ -135,6 +135,7 @@ public class MainActivity extends Activity {
     private boolean onAuthPage = false;
     private boolean sawAuthPage = false;
     private boolean jwappWarmupStarted = false;
+    private long jwappBootstrapUntil = 0;
 
     private LinearLayout washRoot;
     private ScrollView washScroll;
@@ -2314,12 +2315,10 @@ public class MainActivity extends Activity {
                         || message.startsWith("HTTP 403")
                         || message.startsWith("HTTP 302");
                 if (allowWarmup && needsWarmup) {
-                    // 门户登录态在，但 jwapp 子会话缺失（302/403）时，走原生 HTTP 打开
-                    // 门户“我的考试安排”服务的 gid 入口补会话；不碰 CAS。
-                    runOnUiThread(() -> {
-                        warmupJwappNatively();
-                        mainHandler.postDelayed(() -> startExamFetch(false), 6000);
-                    });
+                    // 门户登录态在，但 jwapp 子会话缺失（302/403）时：先走原生 HTTP 的
+                    // serviceShow/gid；若 gid 入口仍被重定向到统一身份认证，说明是全新登录、
+                    // 需要门户 WebView 做首次 CAS SSO，由 warmup 内部再走门户服务页补会话。
+                    runOnUiThread(() -> warmupJwappNatively());
                 } else {
                     deliverExamError("LOGIN_REQUIRED".equals(message) ? "login_required" : "generic");
                 }
@@ -2409,7 +2408,8 @@ public class MainActivity extends Activity {
     /**
      * 门户登录态还在，但 jwapp 子会话缺失时，用《我的考试安排》服务的 gid 入口补会话：
      * serviceShow 拿 gid -> 打开带 gid 的 jwapp 入口 -> 服务端种下 _WEU@/jwapp/ 等 Cookie。
-     * 全程原生 HTTP，不跳 authserver，不消耗 CAS 票据。
+     * 先走原生 HTTP；如果 gid 入口仍被重定向到统一身份认证（全新登录尚无 _WEU），
+     * 再让门户 WebView 走一次门户自己的服务页（ServiceShow + CAS SSO）补首次会话。
      */
     private void warmupJwappNatively() {
         if (jwappWarmupStarted) {
@@ -2420,6 +2420,7 @@ public class MainActivity extends Activity {
         final String initialCookie = getEhallCookie();
         new Thread(() -> {
             final List<String> captured = new ArrayList<>();
+            final boolean[] needPortalBootstrap = {false};
             String currentCookie = initialCookie;
             StringBuilder log = new StringBuilder();
             try {
@@ -2447,7 +2448,8 @@ public class MainActivity extends Activity {
                                 String next = new URL(new URL(currentUrl), page.location).toString();
                                 String host = Uri.parse(next).getHost();
                                 if (host != null && host.contains("authserver")) {
-                                    log.append(" -> authserver(stop)");
+                                    log.append(" -> authserver(portal bootstrap)");
+                                    needPortalBootstrap[0] = true;
                                     break;
                                 }
                                 currentUrl = next;
@@ -2474,6 +2476,11 @@ public class MainActivity extends Activity {
                 Log.i("NXXSJHB", "native jwapp warmup " + logMessage
                         + " setCookies=" + captured.size());
                 jwappWarmupStarted = false;
+                boolean portal = needPortalBootstrap[0];
+                if (portal) {
+                    bootstrapJwappViaPortal();
+                }
+                mainHandler.postDelayed(() -> startExamFetch(false), portal ? 11000 : 6000);
                 mainHandler.postDelayed(() -> {
                     try {
                         saveSessionCookieSnapshot();
@@ -2482,6 +2489,38 @@ public class MainActivity extends Activity {
                 }, 800);
             });
         }).start();
+    }
+
+    private void bootstrapJwappViaPortal() {
+        long now = System.currentTimeMillis();
+        if (now < jwappBootstrapUntil) {
+            return;
+        }
+        jwappBootstrapUntil = now + 12000;
+        try {
+            webViews[1].loadUrl("https://ehall.njxzc.edu.cn/xsnew/index.html#/ServiceShow?isMobile=0&wid="
+                    + EXAM_SERVICE_ID);
+        } catch (Exception ignored) {
+            return;
+        }
+        Log.i("NXXSJHB", "jwapp bootstrap via portal: " + EXAM_SERVICE_ID);
+        // 让门户自己的服务页完成首次 jwapp CAS SSO；成功后返回门户工作台。
+        // 如果停在统一身份认证登录页，说明 CAS 会话已过期：保留登录页让用户登录，绝不自动跳走。
+        mainHandler.postDelayed(() -> {
+            try {
+                String current = webViews[1].getUrl();
+                if (current != null && current.contains("authserver.njxzc.edu.cn")) {
+                    Log.i("NXXSJHB", "jwapp bootstrap: authserver login required, keeping login page");
+                    return;
+                }
+                if (current == null
+                        || !current.startsWith("https://ehall.njxzc.edu.cn/xsnew/index.html#/")
+                        || current.contains("ServiceShow")) {
+                    webViews[1].loadUrl("https://ehall.njxzc.edu.cn/xsnew/index.html#/");
+                }
+            } catch (Exception ignored) {
+            }
+        }, 15000);
     }
 
     private void injectJwappWarmup() {
