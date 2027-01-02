@@ -13,6 +13,11 @@ export const PORTAL_URL: string = 'https://ehall.njxzc.edu.cn/';
 export const PORTAL_NAME: string = '南京晓庄学院融合门户';
 
 /**
+ * 源码仓库地址，供“我的”页通知中心打开。
+ */
+export const GITHUB_REPO_URL: string = 'https://github.com/B747-ACC/NXXSJHB';
+
+/**
  * 学生选课（教务处独立选课系统）。
  * 该站是 http 页面，自带学号 + 密码 + 验证码登录页（不走统一身份认证跳转）；
  * 页面按窗口宽度自动切换电脑/手机布局（宽度小于 1000px 时用手机版），

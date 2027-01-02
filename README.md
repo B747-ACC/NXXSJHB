@@ -309,11 +309,12 @@ python tests/device_ui_smoke.py
 
 - 第六个底部页签，包含“日志导出”和“通知中心”两个栏目。
 - **日志导出**：点击“生成应用日志”会生成一个文本文件，包含应用版本、包名、设备品牌/型号/系统/API 级别、生成时间和最近 6 小时的 HiLog 沙箱日志。文件名格式为 `nanxiao-app-log-YYYYMMDD-HHMMSS.txt`，最多读取 2.4 MB，保存到应用 `filesDir/app-logs/`；页面会显示文件大小和读取到的 HiLog 文件数量。
+- **直接分享**：点击“直接分享”通过 Share Kit 打开系统分享面板分享当前日志文件；分享面板关闭（完成或取消）后立即清理 `filesDir/app-logs/`、调用 `hilog.clean()` 清空 HiLog 私有沙箱日志，并清空页面当前日志信息。分享面板无法打开时保留日志，方便继续导出。
 - 点击“导出到文件”会打开系统保存选择器（`DocumentViewPicker`），把日志保存到用户选择的位置。已在真机上验证生成和成功保存。
 - 导出成功后立刻清理应用内缓存：删除 `filesDir/app-logs/` 下所有生成过的日志文件，调用 `hilog.clean()` 清空 HiLog 私有沙箱日志，并清空页面的文件信息、文件路径和“导出到文件”按钮，只保留“日志已导出、应用内缓存已清理”的提示；用户选择保存的目标文件保留。取消导出或保存失败时不清缓存。
 - `EntryAbility.onCreate` 使用 API 26 的 `hilog.setOutputType(hilog.OutputType.PRIVATE_SANDBOX_WITH_CONSOLE)` 开启私有沙箱日志；`AppLogExport.ets` 用 `hilog.getLogFile()` 和 `hilog.getOutputDir()` 读取日志。API 26 以下系统拿不到沙箱日志文件，仍会生成包含设备/版本等元数据的日志。日志不会自动上传。
 - 日志可能包含访问地址等排查信息，页面有“请谨慎分享”的提示。
-- **通知中心**：读取 `AppUpdates.ets` 里的 `APP_UPDATE_NOTES`，显示版本号、日期、标题和开发者更新说明；当前版本从应用包信息读取。以后发布新版本时，在数组里追加一条记录即可。
+- **通知中心**：读取 `AppUpdates.ets` 里的 `APP_UPDATE_NOTES`，显示版本号、日期、标题和开发者更新说明；当前版本从应用包信息读取。以后发布新版本时，在数组里追加一条记录即可。通知中心提供“打开 GitHub 仓库”按钮，通过 `ohos.want.action.viewData` 交给系统浏览器打开源码与 Release 页面。
 - 当前 1.0.0 的说明覆盖了“我的”页、官网页、普通话准考证号指引、洗澡/洗衣合并为“洗涤”、洗衣分区机位、门户认证页加载失败提示以及 H5 登录失效/订单提醒等更新。
 
 ## H5 广告拦截怎么调

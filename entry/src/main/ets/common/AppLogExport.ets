@@ -1,7 +1,9 @@
 import { bundleManager, common } from '@kit.AbilityKit';
+import { uniformTypeDescriptor as utd } from '@kit.ArkData';
 import { deviceInfo } from '@kit.BasicServicesKit';
-import { fileIo, picker } from '@kit.CoreFileKit';
+import { fileIo, fileUri, picker } from '@kit.CoreFileKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
+import { systemShare } from '@kit.ShareKit';
 
 export interface AppLogResult {
   filePath: string;
@@ -214,4 +216,53 @@ export async function exportAppLog(context: common.UIAbilityContext,
     } catch (error) {}
   }
   return uris;
+}
+
+/**
+ * 直接打开系统分享面板分享日志文件。
+ * 返回 true 表示分享面板已打开并结束（包含用户完成分享或取消分享），
+ * 返回 false 表示分享面板未能打开。
+ * 调用方应在返回后立即清理应用内日志缓存。
+ */
+export async function shareAppLog(context: common.UIAbilityContext,
+  sourcePath: string, fileName: string): Promise<boolean> {
+  try {
+    const uri = fileUri.getUriFromPath(sourcePath);
+    const shareData = new systemShare.SharedData({
+      utd: utd.UniformDataType.TEXT,
+      uri: uri,
+      title: fileName,
+      description: '南晓学生聚合办应用日志'
+    });
+    const controller = new systemShare.ShareController(shareData);
+    return await new Promise<boolean>((resolve) => {
+      let settled = false;
+      const onCompleted = (result: systemShare.ShareOperationResult): void => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        resolve(true);
+      };
+      const onDismiss = (): void => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        resolve(true);
+      };
+      controller.on('shareCompleted', onCompleted);
+      controller.on('dismiss', onDismiss);
+      controller.show(context, {
+        previewMode: systemShare.SharePreviewMode.DEFAULT
+      }).catch(() => {
+        if (!settled) {
+          settled = true;
+          resolve(false);
+        }
+      });
+    });
+  } catch (error) {
+    return false;
+  }
 }

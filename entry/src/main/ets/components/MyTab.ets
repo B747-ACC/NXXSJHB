@@ -1,11 +1,14 @@
-import { bundleManager, common } from '@kit.AbilityKit';
-import { clearAppLogCache, exportAppLog, generateAppLog } from '../common/AppLogExport';
+import { bundleManager, common, Want, wantConstant } from '@kit.AbilityKit';
+import { clearAppLogCache, exportAppLog, generateAppLog, shareAppLog } from '../common/AppLogExport';
+import { GITHUB_REPO_URL } from '../common/AppConfig';
 import { APP_UPDATE_NOTES, AppUpdateNote } from '../common/AppUpdates';
 
 @Component
 export struct MyTab {
   @State logGenerating: boolean = false;
   @State logExporting: boolean = false;
+  @State logSharing: boolean = false;
+  @State githubMessage: string = '';
   @State logError: string = '';
   @State logInfo: string = '';
   @State logFileName: string = '';
@@ -69,6 +72,59 @@ export struct MyTab {
     }
   }
 
+  private async shareLog(): Promise<void> {
+    if (this.logSharing || this.logExporting || this.logFilePath.length === 0) {
+      return;
+    }
+    const hostContext = this.getUIContext().getHostContext();
+    if (!hostContext) {
+      this.exportMessage = '无法获取应用上下文，分享失败。';
+      return;
+    }
+    this.logSharing = true;
+    this.exportMessage = '';
+    try {
+      const opened = await shareAppLog(hostContext as common.UIAbilityContext,
+        this.logFilePath, this.logFileName);
+      if (opened) {
+        const cleared = await clearAppLogCache(hostContext as common.UIAbilityContext);
+        this.logFilePath = '';
+        this.logFileName = '';
+        this.logInfo = '';
+        this.exportMessage = cleared ? '分享面板已关闭，应用内日志缓存已清理。' :
+          '分享面板已关闭，但应用内日志缓存清理失败。';
+      } else {
+        this.exportMessage = '无法打开系统分享面板，请稍后重试。';
+      }
+    } catch (error) {
+      this.exportMessage = '分享失败，请重试。';
+    } finally {
+      this.logSharing = false;
+    }
+  }
+
+  private openGithubRepository(): void {
+    const hostContext = this.getUIContext().getHostContext();
+    if (!hostContext) {
+      this.githubMessage = '无法获取应用上下文，暂时无法打开 GitHub 仓库。';
+      return;
+    }
+    this.githubMessage = '';
+    try {
+      const want: Want = {
+        action: 'ohos.want.action.viewData',
+        entities: ['entity.system.browsable'],
+        uri: GITHUB_REPO_URL,
+        flags: wantConstant.Flags.FLAG_START_WITHOUT_TIPS
+      };
+      (hostContext as common.UIAbilityContext).startAbility(want).catch(() => {
+        this.githubMessage = '未能打开系统浏览器，请手动访问：' + GITHUB_REPO_URL;
+      });
+    } catch (error) {
+      this.githubMessage = '未能打开系统浏览器，请手动访问：' + GITHUB_REPO_URL;
+    }
+  }
+
   private async exportLog(): Promise<void> {
     if (this.logExporting || this.logFilePath.length === 0) {
       return;
@@ -124,7 +180,7 @@ export struct MyTab {
               .fontWeight(FontWeight.Medium)
               .fontColor('#1F2937')
               .width('100%')
-            Text('生成应用运行日志，导出文本文件，方便排查问题。')
+            Text('生成应用运行日志，可直接分享或导出文本文件，方便排查问题。')
               .fontSize(12)
               .fontColor('#6B7280')
               .width('100%')
@@ -134,7 +190,7 @@ export struct MyTab {
               .fontSize(14)
               .fontColor('#FFFFFF')
               .backgroundColor('#0B57D0')
-              .enabled(!this.logGenerating)
+              .enabled(!this.logGenerating && !this.logSharing && !this.logExporting)
               .onClick(() => {
                 this.generateLogs();
               })
@@ -151,13 +207,23 @@ export struct MyTab {
                 .width('100%')
             }
             if (this.logFilePath.length > 0) {
+              Button(this.logSharing ? '正在分享...' : '直接分享')
+                .width('100%')
+                .height(40)
+                .fontSize(14)
+                .fontColor('#FFFFFF')
+                .backgroundColor('#0B57D0')
+                .enabled(!this.logSharing && !this.logExporting)
+                .onClick(() => {
+                  this.shareLog();
+                })
               Button(this.logExporting ? '正在导出...' : '导出到文件')
                 .width('100%')
                 .height(40)
                 .fontSize(14)
                 .fontColor('#0B57D0')
                 .backgroundColor('#EDF3FF')
-                .enabled(!this.logExporting)
+                .enabled(!this.logExporting && !this.logSharing)
                 .onClick(() => {
                   this.exportLog();
                 })
@@ -165,10 +231,11 @@ export struct MyTab {
             if (this.exportMessage.length > 0) {
               Text(this.exportMessage)
                 .fontSize(12)
-                .fontColor(this.exportMessage.startsWith('已导出') ? '#15803D' : '#6B7280')
+                .fontColor(this.exportMessage.startsWith('已导出') ||
+                  this.exportMessage.startsWith('分享面板') ? '#15803D' : '#6B7280')
                 .width('100%')
             }
-            Text('日志包含应用版本、设备信息和最近 6 小时的运行日志，可能含有访问地址等排查信息，请谨慎分享。')
+            Text('日志包含应用版本、设备信息和最近 6 小时的运行日志，可能含有访问地址等排查信息，请谨慎分享。直接分享或导出完成后会自动清理应用内日志缓存。')
               .fontSize(11)
               .fontColor('#9CA3AF')
               .width('100%')
@@ -239,6 +306,23 @@ export struct MyTab {
               .width('100%')
               .padding({ top: 8 })
             }, (note: AppUpdateNote) => note.version + note.date + note.title)
+
+            Button('打开 GitHub 仓库')
+              .width('100%')
+              .height(40)
+              .fontSize(14)
+              .fontColor('#0B57D0')
+              .backgroundColor('#EDF3FF')
+              .onClick(() => {
+                this.openGithubRepository();
+              })
+
+            if (this.githubMessage.length > 0) {
+              Text(this.githubMessage)
+                .fontSize(12)
+                .fontColor('#6B7280')
+                .width('100%')
+            }
 
             Text('后续版本更新后，新的更新说明会继续显示在这里。')
               .fontSize(11)
