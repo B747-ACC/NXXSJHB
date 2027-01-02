@@ -251,8 +251,11 @@ export async function shareAppLog(context: common.UIAbilityContext,
         settled = true;
         resolve(true);
       };
-      controller.on('shareCompleted', onCompleted);
       controller.on('dismiss', onDismiss);
+      try {
+        // shareCompleted 是较新的能力；旧系统上退回到 dismiss 也能在面板关闭后清理。
+        controller.on('shareCompleted', onCompleted);
+      } catch (error) {}
       controller.show(context, {
         previewMode: systemShare.SharePreviewMode.DEFAULT
       }).catch(() => {
