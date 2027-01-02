@@ -130,6 +130,7 @@ public class MainActivity extends Activity {
     private boolean onAuthPage = false;
     private boolean sawAuthPage = false;
     private boolean jwappWarmupStarted = false;
+    private boolean serviceWarmupStarted = false;
 
     private LinearLayout washRoot;
     private ScrollView washScroll;
@@ -1133,6 +1134,7 @@ public class MainActivity extends Activity {
                         appasReady = false;
                         sawAuthPage = true;
                         jwappWarmupStarted = false;
+                        serviceWarmupStarted = false;
                     }
                     // 兜底：认证页用手机 UA，其余用桌面 UA
                     String wanted = onAuthPage ? AUTH_MOBILE_UA : PORTAL_DESKTOP_UA;
@@ -1171,6 +1173,11 @@ public class MainActivity extends Activity {
                         }
                         // 不再在工作台加载时无条件预热 jwapp：鸿蒙端也没有这一步，
                         // 且实测 /serviceShow 的 grantData 与 _WEU 无关。
+                        // 但鸿蒙端在服务点击前会有一次页面级 jwapp 预热（隐藏 iframe 加载 studentWdksapApp），
+                        // 由页面 JS 建立服务端 jwapp 会话（并使 /serviceShow 返回带 gid 的 grantData）。
+                        if (url != null && url.contains("/xsnew/index.html")) {
+                            injectJwappPageWarmup();
+                        }
                     }
                     // 主动落盘 Cookie，避免切后台/被杀后登录态丢失导致点服务重新登录
                     try {
@@ -2418,6 +2425,28 @@ public class MainActivity extends Activity {
                 // 这里只做原生 HTTP 预热 + Set-Cookie 写回，保证登录态不被破坏。
             });
         }).start();
+    }
+
+    private void injectJwappPageWarmup() {
+        if (serviceWarmupStarted) {
+            return;
+        }
+        serviceWarmupStarted = true;
+        try {
+            String script = "(function(){try{"
+                    + "var id='__campus_jwapp_app_warmup';var old=document.getElementById(id);"
+                    + "if(old&&old.parentNode){old.parentNode.removeChild(old);}"
+                    + "window.__campusJwappAppWarm=false;"
+                    + "var f=document.createElement('iframe');f.id=id;f.style.display='none';"
+                    + "f.onload=function(){window.__campusJwappAppWarm=true;};"
+                    + "f.src='https://ehall.njxzc.edu.cn/jwapp/sys/studentWdksapApp/*default/index.do?campus_warmup='+Date.now();"
+                    + "(document.body||document.documentElement).appendChild(f);"
+                    + "setTimeout(function(){try{if(f.parentNode){f.parentNode.removeChild(f);}}catch(e){}},20000);"
+                    + "return 'ok';}catch(e){return 'err';}})()";
+            webViews[1].evaluateJavascript(script, null);
+            appendLog("inject jwapp page warmup");
+        } catch (Exception ignored) {
+        }
     }
 
     private void injectJwappWarmup() {
