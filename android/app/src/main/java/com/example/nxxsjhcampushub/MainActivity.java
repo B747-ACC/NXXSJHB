@@ -128,6 +128,7 @@ public class MainActivity extends Activity {
     private LinearLayout portalRoot;
     private View portalFitButton;
     private boolean onAuthPage = false;
+    private boolean sawAuthPage = false;
 
     private LinearLayout washRoot;
     private ScrollView washScroll;
@@ -1128,6 +1129,7 @@ public class MainActivity extends Activity {
                     updatePortalHeader();
                     if (onAuthPage) {
                         appasReady = false;
+                        sawAuthPage = true;
                     }
                     // 正常路径已在 shouldOverrideUrlLoading 里按目标 host 预置 UA；
                     // 这里只是兜底（个别情况下 shouldOverride 没被调用时才补一次）
@@ -2274,9 +2276,15 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             try {
                 String json = fetchExamJson(cookie);
+                Log.i("NXXSJHB", "exam fetch ok");
                 deliverExams(json, json.equals("[]") ? "未找到考试安排" : "已读取考试安排");
             } catch (Exception error) {
-                if (allowWarmup) {
+                String message = error.getMessage() == null ? "" : error.getMessage();
+                Log.i("NXXSJHB", "exam fetch failed: " + message);
+                boolean needsWarmup = "LOGIN_REQUIRED".equals(message)
+                        || message.startsWith("HTTP 403");
+                if (allowWarmup && needsWarmup) {
+                    // 与鸿蒙版一致：仅在 jwapp 会话缺失（接口返回未登录/403）时才用隐藏 iframe 预热
                     runOnUiThread(() -> {
                         injectJwappWarmup();
                         mainHandler.postDelayed(() -> startExamFetch(false), 6000);
