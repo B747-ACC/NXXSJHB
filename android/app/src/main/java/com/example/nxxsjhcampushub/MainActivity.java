@@ -9,6 +9,7 @@ import android.app.PendingIntent;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -27,9 +28,12 @@ import android.view.ViewGroup;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -79,10 +83,25 @@ public class MainActivity extends Activity {
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final StringBuilder consoleLog = new StringBuilder();
     private FrameLayout content;
+    private View portalErrorView;
+    private boolean portalLoadFailed = false;
     private int currentTab = 0;
     private boolean pendingQrSave = false;
     private String laundryFilterScript = "";
+    private String portalFitScript = "";
+    private String serviceFitScript = "";
+    private String jwappFitScript = "";
+    private String xsxkInitScript = "";
+    private String xsxkPageScript = "";
+    private String xsxkRestoreScript = "";
     private static final int REQ_NOTIFICATIONS = 3002;
+
+    private static final String MOBILE_UA =
+            "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 "
+                    + "(KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36";
+    private static final String PORTAL_DESKTOP_UA =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                    + "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -96,10 +115,13 @@ public class MainActivity extends Activity {
                 != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIFICATIONS);
         }
-        try (InputStream input = getAssets().open("laundry_filter.js")) {
-            laundryFilterScript = readStream(input);
-        } catch (Exception ignored) {
-        }
+        laundryFilterScript = readAsset("laundry_filter.js");
+        portalFitScript = readAsset("portal_fit.js");
+        serviceFitScript = readAsset("service_fit.js");
+        jwappFitScript = readAsset("jwapp_fit.js");
+        xsxkInitScript = readAsset("xsxk_init.js");
+        xsxkPageScript = readAsset("xsxk_page.js");
+        xsxkRestoreScript = readAsset("xsxk_restore.js");
 
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.rgb(245, 246, 248));
@@ -146,6 +168,11 @@ public class MainActivity extends Activity {
             view.setVisibility(i == 0 ? View.VISIBLE : View.GONE);
         }
 
+        portalErrorView = createPortalErrorView();
+        portalErrorView.setVisibility(View.GONE);
+        content.addView(portalErrorView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
         webViews[0].loadUrl("file:///android_asset/calendar.html");
         webViews[1].loadUrl(PORTAL_URL);
         webViews[2].loadUrl(XSXK_URL);
@@ -172,23 +199,96 @@ public class MainActivity extends Activity {
         settings.setLoadWithOverviewMode(true);
         settings.setUseWideViewPort(true);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
-        settings.setUserAgentString(
-                "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 "
-                        + "(KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36");
+        settings.setUserAgentString(index == 1 ? PORTAL_DESKTOP_UA : MOBILE_UA);
 
         CookieManager cookies = CookieManager.getInstance();
         cookies.setAcceptCookie(true);
         cookies.setAcceptThirdPartyCookies(view, true);
 
-        view.addJavascriptInterface(new AndroidBridge(), "native");
-        view.addJavascriptInterface(new LaundryBridge(), "campusLaundry");
+        if (index == 0 || index == 3 || index == 4 || index == 5) {
+            view.addJavascriptInterface(new AndroidBridge(), "native");
+        }
+        if (index == 2) {
+            view.addJavascriptInterface(new XsxkBridge(), "campusXsxk");
+        }
+        if (index == 3) {
+            view.addJavascriptInterface(new LaundryBridge(), "campusLaundry");
+        }
         view.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageStarted(WebView webView, String url,
+                                      android.graphics.Bitmap favicon) {
+                super.onPageStarted(webView, url, favicon);
+                if (index == 1) {
+                    if (portalLoadFailed) {
+                        portalLoadFailed = false;
+                        if (portalErrorView != null) {
+                            portalErrorView.setVisibility(View.GONE);
+                        }
+                    }
+                    if (url != null) {
+                        String wanted = url.contains("authserver.njxzc.edu.cn")
+                                ? MOBILE_UA : PORTAL_DESKTOP_UA;
+                        if (!wanted.equals(webView.getSettings().getUserAgentString())) {
+                            webView.getSettings().setUserAgentString(wanted);
+                            webView.post(webView::reload);
+                        }
+                    }
+                }
+                if (index == 2 && xsxkInitScript != null
+                        && !xsxkInitScript.isEmpty()) {
+                    webView.evaluateJavascript(xsxkInitScript, null);
+                }
+            }
+
             @Override
             public void onPageFinished(WebView webView, String url) {
                 super.onPageFinished(webView, url);
+                if (index == 1 && portalFitScript != null
+                        && !portalFitScript.isEmpty()) {
+                    webView.evaluateJavascript(portalFitScript, null);
+                }
+                if (index == 1 && serviceFitScript != null
+                        && !serviceFitScript.isEmpty()) {
+                    webView.evaluateJavascript(serviceFitScript, null);
+                }
+                if (index == 1 && jwappFitScript != null
+                        && !jwappFitScript.isEmpty()) {
+                    webView.evaluateJavascript(jwappFitScript, null);
+                }
+                if (index == 2) {
+                    if (xsxkInitScript != null && !xsxkInitScript.isEmpty()) {
+                        webView.evaluateJavascript(xsxkInitScript, null);
+                    }
+                    if (xsxkPageScript != null && !xsxkPageScript.isEmpty()) {
+                        webView.evaluateJavascript(xsxkPageScript, null);
+                    }
+                    if (xsxkRestoreScript != null && !xsxkRestoreScript.isEmpty()) {
+                        webView.evaluateJavascript(xsxkRestoreScript, null);
+                    }
+                }
                 if (index == 3 && laundryFilterScript != null
                         && !laundryFilterScript.isEmpty()) {
                     webView.evaluateJavascript(laundryFilterScript, null);
+                }
+            }
+
+            @Override
+            public void onReceivedError(WebView webView, WebResourceRequest request,
+                                        WebResourceError error) {
+                super.onReceivedError(webView, request, error);
+                if (index == 1 && request != null && request.isForMainFrame()) {
+                    showPortalLoadError();
+                }
+            }
+
+            @Override
+            public void onReceivedHttpError(WebView webView, WebResourceRequest request,
+                                           android.webkit.WebResourceResponse errorResponse) {
+                super.onReceivedHttpError(webView, request, errorResponse);
+                if (index == 1 && request != null && request.isForMainFrame()
+                        && errorResponse != null && errorResponse.getStatusCode() >= 400) {
+                    showPortalLoadError();
                 }
             }
         });
@@ -203,6 +303,14 @@ public class MainActivity extends Activity {
         return view;
     }
 
+    private String readAsset(String name) {
+        try (InputStream input = getAssets().open(name)) {
+            return readStream(input);
+        } catch (Exception error) {
+            return "";
+        }
+    }
+
     private void appendLog(String line) {
         synchronized (consoleLog) {
             consoleLog.append(line).append('\n');
@@ -210,6 +318,55 @@ public class MainActivity extends Activity {
                 consoleLog.delete(0, consoleLog.length() - 20000);
             }
         }
+    }
+
+    private View createPortalErrorView() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER);
+        box.setBackgroundColor(Color.WHITE);
+        box.setPadding(32, 48, 32, 48);
+
+        TextView title = new TextView(this);
+        title.setText("统一身份认证页加载失败");
+        title.setTextColor(Color.rgb(31, 41, 55));
+        title.setTextSize(20);
+        title.setGravity(Gravity.CENTER);
+        box.addView(title);
+
+        TextView detail = new TextView(this);
+        detail.setText("请检查网络连接后重试，或确认能否打开学校融合门户。");
+        detail.setTextColor(Color.rgb(107, 114, 128));
+        detail.setTextSize(14);
+        detail.setGravity(Gravity.CENTER);
+        detail.setPadding(0, 14, 0, 22);
+        box.addView(detail);
+
+        Button retry = new Button(this);
+        retry.setText("重新加载");
+        retry.setAllCaps(false);
+        retry.setTextColor(Color.WHITE);
+        retry.setBackgroundColor(Color.rgb(11, 87, 208));
+        retry.setOnClickListener(v -> {
+            portalLoadFailed = false;
+            if (portalErrorView != null) {
+                portalErrorView.setVisibility(View.GONE);
+            }
+            webViews[1].reload();
+        });
+        LinearLayout.LayoutParams buttonParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        box.addView(retry, buttonParams);
+        return box;
+    }
+
+    private void showPortalLoadError() {
+        portalLoadFailed = true;
+        mainHandler.post(() -> {
+            if (portalErrorView != null) {
+                portalErrorView.setVisibility(currentTab == 1 ? View.VISIBLE : View.GONE);
+            }
+        });
     }
 
     private void selectTab(int index) {
@@ -220,6 +377,9 @@ public class MainActivity extends Activity {
             tabViews[i].setTextColor(selected ? Color.rgb(11, 87, 208) : Color.rgb(75, 85, 99));
             tabViews[i].setTypeface(null, selected ? android.graphics.Typeface.BOLD
                     : android.graphics.Typeface.NORMAL);
+        }
+        if (portalErrorView != null) {
+            portalErrorView.setVisibility(index == 1 && portalLoadFailed ? View.VISIBLE : View.GONE);
         }
     }
 
@@ -438,6 +598,43 @@ public class MainActivity extends Activity {
                     }
                 }).start();
             });
+        }
+    }
+
+    private class XsxkBridge {
+        private static final long TOKEN_MAX_AGE_MS = 30L * 24L * 60L * 60L * 1000L;
+
+        private SharedPreferences prefs() {
+            return getSharedPreferences("campus_xsxk", MODE_PRIVATE);
+        }
+
+        @JavascriptInterface
+        public String getToken() {
+            SharedPreferences preferences = prefs();
+            String token = preferences.getString("token", "");
+            long savedAt = preferences.getLong("savedAt", 0L);
+            if (token.isEmpty() || savedAt <= 0L
+                    || System.currentTimeMillis() - savedAt > TOKEN_MAX_AGE_MS) {
+                if (!token.isEmpty()) {
+                    preferences.edit().clear().apply();
+                }
+                return "";
+            }
+            return token;
+        }
+
+        @JavascriptInterface
+        public void saveToken(String token) {
+            if (token == null || token.isEmpty()) {
+                return;
+            }
+            prefs().edit().putString("token", token)
+                    .putLong("savedAt", System.currentTimeMillis()).apply();
+        }
+
+        @JavascriptInterface
+        public void clearToken() {
+            prefs().edit().clear().apply();
         }
     }
 
