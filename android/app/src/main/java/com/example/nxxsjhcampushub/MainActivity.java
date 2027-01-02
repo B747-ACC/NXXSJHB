@@ -461,34 +461,8 @@ public class MainActivity extends Activity {
         return false;
     }
 
-    private boolean isPortalSpaUrl(String url) {
-        if (url == null) {
-            return false;
-        }
-        Uri uri = Uri.parse(url);
-        String host = uri.getHost();
-        String path = uri.getPath() == null ? "" : uri.getPath();
-        if (host == null || "authserver.njxzc.edu.cn".equals(host)) {
-            return false;
-        }
-        if ("ehall.njxzc.edu.cn".equals(host)) {
-            return path.startsWith("/xsnew/") || path.equals("/") || path.equals("/index.html")
-                    || path.startsWith("/login");
-        }
-        return false;
-    }
-
     private void loadInServiceView(String url) {
         if (serviceWebView == null || url == null || url.isEmpty()) {
-            return;
-        }
-        // 门户自己的页面（工作台/ServiceShow 中间页等）必须留在门户 WebView 里，
-        // 否则全新 WebView 重新加载门户 SPA 会触发重新登录。
-        if (isPortalSpaUrl(url)) {
-            try {
-                webViews[1].loadUrl(url);
-            } catch (Exception ignored) {
-            }
             return;
         }
         String mapped = mapApaasToAppas(url);
@@ -541,14 +515,39 @@ public class MainActivity extends Activity {
         try {
             WebView portal = webViews[1];
             String currentUrl = portal.getUrl();
-            if (currentUrl != null && currentUrl.contains("/xsnew/index.html")) {
-                // 门户 SPA 还在：客户端路由回工作台并滚到顶部，不重新请求服务器、不触发 CAS
-                if (!isPortalHomeUrl(currentUrl)) {
+            if (currentUrl != null && !currentUrl.contains("authserver.njxzc.edu.cn")
+                    && !isPortalHomeUrl(currentUrl)) {
+                // 优先用网页历史退回到最近一次的“门户首页”条目（跳过会自动再跳服务的 ServiceShow）：
+                // 不重新请求服务器，不会触发 CAS 重新登录。
+                android.webkit.WebBackForwardList history = portal.copyBackForwardList();
+                int current = history.getCurrentIndex();
+                int target = -1;
+                for (int i = current; i >= 0; i--) {
+                    android.webkit.WebHistoryItem item = history.getItemAtIndex(i);
+                    String itemUrl = item == null ? null : item.getUrl();
+                    if (itemUrl != null && isPortalHomeUrl(itemUrl)) {
+                        target = i;
+                        break;
+                    }
+                }
+                if (target >= 0 && target != current) {
+                    portal.goBackOrForward(target - current);
+                    mainHandler.postDelayed(this::scrollPortalToTop, 600);
+                    return;
+                }
+                if (currentUrl.contains("/xsnew/index.html")) {
                     evalIn(1, "location.hash='#/';");
                     mainHandler.postDelayed(this::scrollPortalToTop, 400);
-                } else {
-                    scrollPortalToTop();
+                    return;
                 }
+                portal.loadUrl(PORTAL_URL);
+                return;
+            }
+            if (isPortalHomeUrl(currentUrl)) {
+                scrollPortalToTop();
+            } else if (currentUrl != null && currentUrl.contains("/xsnew/index.html")) {
+                evalIn(1, "location.hash='#/';");
+                mainHandler.postDelayed(this::scrollPortalToTop, 400);
             } else {
                 portal.loadUrl(PORTAL_URL);
             }
@@ -1305,11 +1304,6 @@ public class MainActivity extends Activity {
                         }
                         if (jwappFitScript != null && !jwappFitScript.isEmpty()) {
                             webView.evaluateJavascript(jwappFitScript, null);
-                        }
-                        // 工作台加载后用原生 HTTP 预热 jwapp（写 _WEU，不经过 CAS）；
-                        // 没有 jwapp 会话时，PC 的 ServiceShow 授权接口可能拿不到 gid，服务会跳登录页。
-                        if (index == 1 && url != null && url.contains("/xsnew/index.html")) {
-                            warmupJwappNatively();
                         }
                     }
                     // 主动落盘 Cookie，避免切后台/被杀后登录态丢失导致点服务重新登录
